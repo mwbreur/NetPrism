@@ -1,0 +1,696 @@
+import { ICON_PRESETS, NODE_ROLES, GROUP_KINDS } from './config.js';
+import { slugify, normalizeTopology } from './store.js';
+
+const COLOR_PRESETS = ['#22d3ee', '#34d399', '#67e8f9', '#fbbf24', '#a78bfa', '#f472b6', '#60a5fa', '#f87171'];
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function clone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+function parsePos(x, y, z) {
+  if (x === '' && y === '' && z === '') return undefined;
+  const nx = Number(x);
+  const ny = Number(y);
+  const nz = Number(z);
+  if ([nx, ny, nz].some((n) => Number.isNaN(n))) return undefined;
+  return [nx, ny, nz];
+}
+
+export class AdminEditor {
+  constructor(root, { store, onApply, onNotify }) {
+    this.root = root;
+    this.store = store;
+    this.onApply = onApply;
+    this.onNotify = onNotify;
+    this.tab = 'nodes';
+    this.editingServiceId = null; // id or '__new__'
+    this.editingGroupId = null; // id or '__new__'
+    this.scanResults = null;
+    this.scanning = false;
+    this.openState = false;
+
+    this.root.innerHTML = `
+      <div class="adm-backdrop"></div>
+      <aside class="adm-drawer">
+        <header class="adm-head">
+          <div>
+            <span class="adm-kicker">// Infrastructure Admin</span>
+            <h2>Topology Editor</h2>
+          </div>
+          <span class="adm-mode-badge" data-role="mode"></span>
+          <button class="dc-btn dc-close" type="button" data-act="close" title="Close">✕</button>
+        </header>
+        <nav class="adm-tabs">
+          <button type="button" data-tab="nodes">Nodes &amp; Services</button>
+          <button type="button" data-tab="groups">Hubs &amp; Zones</button>
+          <button type="button" data-tab="scanner">LAN Scanner</button>
+          <button type="button" data-tab="settings">Settings &amp; JSON</button>
+        </nav>
+        <div class="adm-body" data-role="body"></div>
+      </aside>`;
+
+    this.root.querySelector('.adm-backdrop').addEventListener('click', () => this.close());
+    this.root.querySelector('[data-act="close"]').addEventListener('click', () => this.close());
+    this.root.querySelectorAll('[data-tab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.tab = b.dataset.tab;
+        this.editingServiceId = null;
+        this.editingGroupId = null;
+        this.render();
+      })
+    );
+    this.root.querySelector('.adm-drawer').addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') e.stopPropagation();
+    });
+  }
+
+  get isOpen() {
+    return this.openState;
+  }
+
+  open(tab) {
+    if (tab) this.tab = tab;
+    this.openState = true;
+    this.root.classList.add('is-open');
+    this.render();
+  }
+
+  close() {
+    this.openState = false;
+    this.root.classList.remove('is-open');
+  }
+
+  toggle() {
+    if (this.openState) this.close();
+    else this.open();
+  }
+
+  async _commit(nextTopology, msg = 'Topology updated') {
+    try {
+      const saved = await this.store.save(nextTopology);
+      this.onApply(saved);
+      this.onNotify?.(msg, 'ok');
+      this.render();
+    } catch (err) {
+      this.onNotify?.(err.message, 'danger');
+      this.render();
+    }
+  }
+
+  render() {
+    const badge = this.root.querySelector('[data-role="mode"]');
+    const isServer = this.store.mode === 'server';
+    badge.textContent = isServer ? 'Docker API' : 'Static · Local';
+    badge.dataset.mode = this.store.mode;
+
+    this.root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === this.tab));
+    const body = this.root.querySelector('[data-role="body"]');
+
+    if (this.store.isLocked) {
+      this._renderAuth(body);
+      return;
+    }
+
+    if (this.tab === 'nodes') this._renderNodes(body);
+    else if (this.tab === 'groups') this._renderGroups(body);
+    else if (this.tab === 'scanner') this._renderScanner(body);
+    else this._renderSettings(body);
+  }
+
+  /* -------------------------------------------------------------- Auth -- */
+  _renderAuth(body) {
+    body.innerHTML = `
+      <form class="adm-auth" id="adm-login">
+        <div class="dc-blocked-badge">// Admin Lock Enabled</div>
+        <h3>Unlock Topology Editor</h3>
+        <p>This self-hosted instance is protected by <code>ADMIN_PASSWORD</code>. Sign in to edit nodes or run LAN scans.</p>
+        <input class="adm-input" type="password" name="password" placeholder="Admin password" required autofocus>
+        <button class="btn-primary" type="submit">Unlock Admin Panel</button>
+      </form>`;
+    body.querySelector('#adm-login').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = new FormData(e.target).get('password');
+      try {
+        await this.store.login(pw);
+        this.onNotify?.('Admin panel unlocked', 'ok');
+        this.render();
+      } catch (err) {
+        this.onNotify?.(err.message, 'danger');
+      }
+    });
+  }
+
+  /* --------------------------------------------------- Nodes & Services -- */
+  _renderNodes(body) {
+    const topo = this.store.topology;
+    if (this.editingServiceId) {
+      this._renderServiceForm(body, topo);
+      return;
+    }
+
+    const groupsById = new Map(topo.groups.map((g) => [g.id, g]));
+    body.innerHTML = `
+      <div class="adm-toolbar">
+        <span class="adm-count">${topo.services.length} nodes &amp; services</span>
+        <div class="adm-quick">
+          <button class="dc-btn" type="button" data-add="modem">+ Modem</button>
+          <button class="dc-btn" type="button" data-add="router">+ Router</button>
+          <button class="dc-btn" type="button" data-add="switch">+ Switch</button>
+          <button class="dc-btn primary" type="button" data-add="service">+ Service</button>
+        </div>
+      </div>
+      <div class="adm-list">
+        ${topo.services
+          .map((s) => {
+            const g = groupsById.get(s.group);
+            return `
+            <div class="adm-row">
+              <div class="adm-row-icon">${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="">` : esc(s.name[0])}</div>
+              <div class="adm-row-main">
+                <b>${esc(s.name)} <span class="adm-tag">${esc(s.role || 'service')}</span></b>
+                <small>${esc(s.ip || 'no ip')} · ${esc(g?.name || s.group)} → ${esc(s.parentNode || 'none')}</small>
+              </div>
+              <div class="adm-row-acts">
+                <button class="dc-btn" type="button" data-edit="${esc(s.id)}">Edit</button>
+                <button class="dc-btn danger" type="button" data-del="${esc(s.id)}" title="Delete">✕</button>
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>`;
+
+    body.querySelectorAll('[data-add]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.newRole = b.dataset.add;
+        this.editingServiceId = '__new__';
+        this.render();
+      })
+    );
+    body.querySelectorAll('[data-edit]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.editingServiceId = b.dataset.edit;
+        this.render();
+      })
+    );
+    body.querySelectorAll('[data-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.dataset.del;
+        const next = clone(topo);
+        next.services = next.services.filter((s) => s.id !== id);
+        this._commit(next, 'Node removed');
+      })
+    );
+  }
+
+  _renderServiceForm(body, topo) {
+    const isNew = this.editingServiceId === '__new__';
+    const existing = isNew ? null : topo.services.find((s) => s.id === this.editingServiceId);
+    const role = existing?.role || this.newRole || 'service';
+    const defaultGroup = existing?.group || (['modem', 'router', 'switch'].includes(role) ? topo.groups[0]?.id : topo.groups[1]?.id || topo.groups[0]?.id || 'core');
+    const defaultParent = existing?.parentNode || (role === 'modem' ? 'wan' : defaultGroup);
+    const pos = existing?.position || ['', '', ''];
+
+    const parentOptions = [
+      ...topo.virtualNodes.map((v) => ({ id: v.id, label: `WAN · ${v.name}` })),
+      ...topo.groups.filter((g) => g.kind === 'zone' && g.showHub !== false).map((g) => ({ id: g.id, label: `Hub · ${g.name}` })),
+      ...topo.services.filter((s) => s.id !== existing?.id).map((s) => ({ id: s.id, label: `Node · ${s.name}` })),
+    ];
+
+    body.innerHTML = `
+      <div class="adm-form-head">
+        <h3>${isNew ? `Add ${role}` : `Edit ${esc(existing.name)}`}</h3>
+        <button class="dc-btn" type="button" data-act="back">Back to list</button>
+      </div>
+      <form class="adm-form" id="svc-form">
+
+        <div class="adm-grid2">
+          <label>Name<input class="adm-input" name="name" required value="${esc(existing?.name || '')}" placeholder="e.g. Proxmox VE"></label>
+          <label>Role
+            <select class="adm-input" name="role">
+              ${NODE_ROLES.map((r) => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${r.label}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="adm-grid2">
+          <label>IP / Hostname<input class="adm-input" name="ip" value="${esc(existing?.ip || '')}" placeholder="192.168.1.50:8006"></label>
+          <label>Web URL<input class="adm-input" name="url" value="${esc(existing?.url || '')}" placeholder="https://192.168.1.50:8006"></label>
+        </div>
+
+        <div class="adm-grid2">
+          <label>Host Hub / Zone
+            <select class="adm-input" name="group">
+              ${topo.groups.map((g) => `<option value="${esc(g.id)}" ${g.id === defaultGroup ? 'selected' : ''}>${esc(g.name)} (${esc(g.kind)})</option>`).join('')}
+            </select>
+          </label>
+          <label>Parent Uplink (traffic cable)
+            <select class="adm-input" name="parentNode">
+              <option value="">(None)</option>
+              ${parentOptions.map((o) => `<option value="${esc(o.id)}" ${o.id === defaultParent ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <label>Description<textarea class="adm-input" name="description" rows="2" placeholder="Short description shown on the 3D panel">${esc(existing?.description || '')}</textarea></label>
+
+        <label>Icon URL (local <code>icons/...</code> or https SVG/PNG)
+          <input class="adm-input" name="iconUrl" id="icon-input" value="${esc(existing?.iconUrl || 'icons/docker.svg')}">
+        </label>
+        <div class="adm-icons">
+          ${ICON_PRESETS.map(
+            (ic) => `<button type="button" class="adm-icon-pick" data-icon="${esc(ic.url)}" title="${esc(ic.label)}"><img src="${esc(ic.url)}" alt="" loading="lazy"></button>`
+          ).join('')}
+        </div>
+
+        <div class="adm-grid2">
+          <label>Uptime Kuma Monitor (ID, name, or <code>self</code>)
+            <input class="adm-input" name="statusEndpoint" value="${esc(existing?.statusEndpoint ?? '')}" placeholder="optional">
+          </label>
+          <label>Manual 3D Position (X, Y, Z — blank = auto)
+            <div class="adm-xyz">
+              <input class="adm-input" name="px" type="number" step="0.5" placeholder="X" value="${esc(pos[0])}">
+              <input class="adm-input" name="py" type="number" step="0.5" placeholder="Y" value="${esc(pos[1])}">
+              <input class="adm-input" name="pz" type="number" step="0.5" placeholder="Z" value="${esc(pos[2])}">
+            </div>
+          </label>
+        </div>
+
+        <div class="adm-checks">
+          <label class="adm-check"><input type="checkbox" name="embed" ${existing?.embed !== false ? 'checked' : ''}> Load live iframe on focus</label>
+          <label class="adm-check"><input type="checkbox" name="sandbox" ${existing?.sandbox ? 'checked' : ''}> Sandbox iframe (block frame-busters)</label>
+        </div>
+
+        <div class="adm-form-foot">
+          <button class="btn-primary" type="submit">${isNew ? 'Add to 3D Map' : 'Save Changes'}</button>
+          <button class="dc-btn" type="button" data-act="back">Cancel</button>
+        </div>
+      </form>`;
+
+    body.querySelectorAll('[data-act="back"]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.editingServiceId = null;
+        requestAnimationFrame(() => this.render());
+      })
+    );
+    body.querySelectorAll('[data-icon]').forEach((b) =>
+      b.addEventListener('click', () => {
+        body.querySelector('#icon-input').value = b.dataset.icon;
+      })
+    );
+    body.querySelector('#svc-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const next = clone(topo);
+      const name = String(fd.get('name')).trim();
+      let id = existing?.id || slugify(name, 'svc');
+      if (isNew && next.services.some((s) => s.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const rawEp = String(fd.get('statusEndpoint') || '').trim();
+      const statusEndpoint = /^\d+$/.test(rawEp) ? Number(rawEp) : rawEp || undefined;
+      const item = {
+        id,
+        name,
+        role: fd.get('role') || 'service',
+        ip: String(fd.get('ip') || '').trim(),
+        url: String(fd.get('url') || '').trim() || `http://${String(fd.get('ip') || '').trim()}`,
+        iconUrl: String(fd.get('iconUrl') || '').trim(),
+        description: String(fd.get('description') || '').trim(),
+        group: fd.get('group'),
+        parentNode: fd.get('parentNode') || undefined,
+        ...(statusEndpoint !== undefined ? { statusEndpoint } : {}),
+        ...(parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) ? { position: parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) } : {}),
+        ...(fd.get('embed') ? {} : { embed: false }),
+        ...(fd.get('sandbox') ? { sandbox: true } : {}),
+      };
+      if (isNew) next.services.push(item);
+      else next.services = next.services.map((s) => (s.id === id ? item : s));
+      this.editingServiceId = null;
+      this._commit(next, isNew ? `Added ${name}` : `Updated ${name}`);
+    });
+  }
+
+  /* ------------------------------------------------------ Hubs & Zones -- */
+  _renderGroups(body) {
+    const topo = this.store.topology;
+    if (this.editingGroupId) {
+      this._renderGroupForm(body, topo);
+      return;
+    }
+
+    body.innerHTML = `
+      <div class="adm-toolbar">
+        <span class="adm-count">${topo.groups.length} host hubs &amp; zones</span>
+        <button class="dc-btn primary" type="button" data-act="add-group">+ Add Hub / Zone</button>
+      </div>
+      <div class="adm-list">
+        ${topo.groups
+          .map((g) => {
+            const count = topo.services.filter((s) => s.group === g.id).length;
+            return `
+            <div class="adm-row">
+              <div class="adm-swatch" style="background:${esc(g.color || '#22d3ee')}"></div>
+              <div class="adm-row-main">
+                <b>${esc(g.name)} <span class="adm-tag">${esc(g.kind)}</span></b>
+                <small>${esc(g.ip || '')} · ${count} node${count === 1 ? '' : 's'} · center [${(g.center || [0, 0, 0]).join(', ')}]</small>
+              </div>
+              <div class="adm-row-acts">
+                <button class="dc-btn" type="button" data-edit="${esc(g.id)}">Edit</button>
+                <button class="dc-btn danger" type="button" data-del="${esc(g.id)}" ${count > 0 ? 'disabled title="Move or remove services in this group first"' : ''}>✕</button>
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>`;
+
+    body.querySelector('[data-act="add-group"]').addEventListener('click', () => {
+      this.editingGroupId = '__new__';
+      this.render();
+    });
+    body.querySelectorAll('[data-edit]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.editingGroupId = b.dataset.edit;
+        this.render();
+      })
+    );
+    body.querySelectorAll('[data-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.dataset.del;
+        const next = clone(topo);
+        next.groups = next.groups.filter((g) => g.id !== id);
+        this._commit(next, 'Hub removed');
+      })
+    );
+  }
+
+  _renderGroupForm(body, topo) {
+    const isNew = this.editingGroupId === '__new__';
+    const g = isNew ? null : topo.groups.find((x) => x.id === this.editingGroupId);
+    const parentOptions = [
+      ...topo.virtualNodes.map((v) => ({ id: v.id, label: `WAN · ${v.name}` })),
+      ...topo.services.map((s) => ({ id: s.id, label: `Node · ${s.name}` })),
+    ];
+
+    body.innerHTML = `
+      <div class="adm-form-head">
+        <h3>${isNew ? 'Add Host Hub / Zone' : `Edit ${esc(g.name)}`}</h3>
+        <button class="dc-btn" type="button" data-act="back">Back to list</button>
+      </div>
+      <form class="adm-form" id="grp-form">
+        <div class="adm-grid2">
+          <label>Name<input class="adm-input" name="name" required value="${esc(g?.name || '')}" placeholder="e.g. Proxmox Cluster"></label>
+          <label>IP / Label<input class="adm-input" name="ip" value="${esc(g?.ip || '')}" placeholder="192.168.1.50"></label>
+        </div>
+        <div class="adm-grid2">
+          <label>Zone Kind
+            <select class="adm-input" name="kind">
+              ${GROUP_KINDS.map((k) => `<option value="${k.id}" ${k.id === (g?.kind || 'zone') ? 'selected' : ''}>${k.label}</option>`).join('')}
+            </select>
+          </label>
+          <label>Glow Color
+            <div class="adm-colors">
+              <input class="adm-input" name="color" id="color-input" value="${esc(g?.color || '#22d3ee')}" placeholder="#22d3ee">
+              <div class="adm-swatches">
+                ${COLOR_PRESETS.map(
+                  (c) => `<button type="button" class="adm-cswatch" data-color="${c}" style="background:${c}" title="${c}"></button>`
+                ).join('')}
+              </div>
+            </div>
+          </label>
+        </div>
+        <div class="adm-grid2">
+          <label>Hub Rack Title<input class="adm-input" name="hubLabel" value="${esc(g?.hubLabel || '')}" placeholder="e.g. Proxmox VE · VMs"></label>
+          <label>Parent Uplink (Switch / Router)
+            <select class="adm-input" name="parentNode">
+              <option value="">(None)</option>
+              ${parentOptions.map((o) => `<option value="${esc(o.id)}" ${o.id === g?.parentNode ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <div class="adm-grid2">
+          <label>Floor Position X<input class="adm-input" name="cx" type="number" step="1" value="${esc(g?.center?.[0] ?? 0)}"></label>
+          <label>Floor Position Z<input class="adm-input" name="cz" type="number" step="1" value="${esc(g?.center?.[2] ?? 26)}"></label>
+        </div>
+        <div class="adm-checks">
+          <label class="adm-check"><input type="checkbox" name="showHub" ${g?.showHub !== false ? 'checked' : ''}> Show 3D server rack hub in center of zone</label>
+        </div>
+        <div class="adm-form-foot">
+          <button class="btn-primary" type="submit">${isNew ? 'Create Hub' : 'Save Hub'}</button>
+          <button class="dc-btn" type="button" data-act="back">Cancel</button>
+        </div>
+      </form>`;
+
+    body.querySelectorAll('[data-act="back"]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.editingGroupId = null;
+        requestAnimationFrame(() => this.render());
+      })
+    );
+    body.querySelectorAll('[data-color]').forEach((b) =>
+      b.addEventListener('click', () => {
+        body.querySelector('#color-input').value = b.dataset.color;
+      })
+    );
+    body.querySelector('#grp-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const next = clone(topo);
+      const name = String(fd.get('name')).trim();
+      let id = g?.id || slugify(name, 'hub');
+      if (isNew && next.groups.some((x) => x.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const item = {
+        id,
+        name,
+        ip: String(fd.get('ip') || '').trim(),
+        kind: fd.get('kind') || 'zone',
+        center: [Number(fd.get('cx') || 0), 0, Number(fd.get('cz') || 0)],
+        color: fd.get('color') || '#22d3ee',
+        parentNode: fd.get('parentNode') || undefined,
+        ...(String(fd.get('hubLabel') || '').trim() ? { hubLabel: String(fd.get('hubLabel')).trim() } : {}),
+        ...(fd.get('showHub') ? {} : { showHub: false }),
+        ...(g?.radius ? { radius: g.radius } : {}),
+      };
+      if (isNew) next.groups.push(item);
+      else next.groups = next.groups.map((x) => (x.id === id ? item : x));
+      this.editingGroupId = null;
+      this._commit(next, isNew ? `Created hub ${name}` : `Updated hub ${name}`);
+    });
+  }
+
+  /* -------------------------------------------------------- LAN Scanner -- */
+  _renderScanner(body) {
+    if (this.store.mode !== 'server') {
+      body.innerHTML = `
+        <div class="adm-callout">
+          <div class="dc-blocked-badge">// Docker Self-Hosted Feature</div>
+          <h3>LAN Auto-Discovery Scanner</h3>
+          <p>Browsers block raw TCP port scanning in static/GitHub Pages mode. Run the self-hosted Docker container to scan your LAN subnet and auto-detect routers, switches, NAS boxes, and 25+ homelab services:</p>
+          <pre class="adm-code">docker compose up -d</pre>
+          <p>Then open this same <b>LAN Scanner</b> tab — discovered services can be imported into your 3D map with one click.</p>
+        </div>`;
+      return;
+    }
+
+    const topo = this.store.topology;
+    const defaultSubnet = this.lastSubnet || this.store.info.defaultSubnet || '192.168.1.0/24';
+    const items = this.scanResults?.discovered || [];
+
+    body.innerHTML = `
+      <form class="adm-scan-bar" id="scan-form">
+        <input class="adm-input" name="subnet" value="${esc(defaultSubnet)}" placeholder="192.168.1.0/24" required>
+        <button class="btn-primary" type="submit" ${this.scanning ? 'disabled' : ''}>${this.scanning ? 'Scanning…' : 'Scan LAN'}</button>
+      </form>
+      ${
+        this.scanning
+          ? `<div class="adm-callout"><span class="spinner"></span><p>Probing hosts &amp; fingerprinting homelab services on <b>${esc(defaultSubnet)}</b>…</p></div>`
+          : this.scanResults
+            ? `<div class="adm-toolbar">
+                 <span class="adm-count">${items.length} services found across ${this.scanResults.hostsUp} active hosts (${this.scanResults.durationMs} ms)</span>
+                 ${items.length ? '<button class="dc-btn primary" type="button" id="btn-add-scanned">Add Selected</button>' : ''}
+               </div>
+               ${
+                 items.length
+                   ? `<label class="adm-inline">Assign selected to hub:
+                        <select class="adm-input" id="scan-target-group">
+                          <option value="__auto__">Auto-create hub per host IP</option>
+                          ${topo.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}
+                        </select>
+                      </label>
+                      <div class="adm-list">
+                        ${items
+                          .map(
+                            (d, i) => `
+                          <label class="adm-row adm-scan-row">
+                            <input type="checkbox" data-scan-idx="${i}" checked>
+                            <div class="adm-row-icon">${d.iconUrl ? `<img src="${esc(d.iconUrl)}" alt="">` : esc(d.name[0])}</div>
+                            <div class="adm-row-main">
+                              <b>${esc(d.name)} <span class="adm-tag">${esc(d.role || 'service')}</span></b>
+                              <small>${esc(d.ip)}:${d.port} · ${esc(d.url)}${d.title ? ` · "${esc(d.title)}"` : ''}</small>
+                            </div>
+                          </label>`
+                          )
+                          .join('')}
+                      </div>`
+                   : '<div class="adm-callout"><p>No known homelab services responded on that subnet. Try another CIDR (e.g. <code>10.0.0.0/24</code>).</p></div>'
+               }`
+            : `<div class="adm-callout"><p>Enter your local LAN CIDR (e.g. <code>192.168.1.0/24</code>) and click <b>Scan LAN</b>. The container probes common homelab ports and fingerprints services automatically.</p></div>`
+      }`;
+
+    body.querySelector('#scan-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const subnet = String(new FormData(e.target).get('subnet')).trim();
+      this.lastSubnet = subnet;
+      this.scanning = true;
+      this.render();
+      try {
+        this.scanResults = await this.store.scanNetwork(subnet);
+        this.onNotify?.(`Scan complete: ${this.scanResults.discovered.length} services detected`, 'ok');
+      } catch (err) {
+        this.onNotify?.(err.message, 'danger');
+      } finally {
+        this.scanning = false;
+        this.render();
+      }
+    });
+
+    body.querySelector('#btn-add-scanned')?.addEventListener('click', () => {
+      const checked = [...body.querySelectorAll('[data-scan-idx]:checked')].map((c) => items[Number(c.dataset.scanIdx)]);
+      if (!checked.length) return;
+      const targetGroup = body.querySelector('#scan-target-group').value;
+      const next = clone(topo);
+      const switchId = next.services.find((s) => s.role === 'switch')?.id || next.services.find((s) => s.role === 'router')?.id || 'wan';
+      const byHost = new Map();
+      for (const d of checked) {
+        if (!byHost.has(d.ip)) byHost.set(d.ip, []);
+        byHost.get(d.ip).push(d);
+      }
+
+      let added = 0;
+      let zoneIndex = next.groups.filter((g) => g.kind === 'zone').length;
+      for (const [hostIp, hostServices] of byHost) {
+        let groupId = targetGroup;
+        if (targetGroup === '__auto__') {
+          const existingGroup = next.groups.find((g) => g.ip === hostIp);
+          if (existingGroup) {
+            groupId = existingGroup.id;
+          } else if (hostServices.length === 1 && ['router', 'switch', 'modem'].includes(hostServices[0].role)) {
+            groupId = next.groups[0]?.id || 'core';
+          } else {
+            groupId = slugify(`host-${hostIp}`);
+            const angle = zoneIndex * 1.15;
+            const radius = 20 + Math.floor(zoneIndex / 5) * 14;
+            next.groups.push({
+              id: groupId,
+              name: `Host ${hostIp.split('.').pop()}`,
+              ip: hostIp,
+              kind: 'zone',
+              center: [Math.round(Math.cos(angle) * radius), 0, Math.round(Math.sin(angle) * radius + 12)],
+              color: zoneIndex % 2 === 0 ? '#34d399' : '#22d3ee',
+              parentNode: switchId,
+              hubLabel: `Host · ${hostIp}`,
+            });
+            zoneIndex++;
+          }
+        }
+        for (const d of hostServices) {
+          let id = slugify(`${d.name}-${hostIp.split('.').pop()}`);
+          if (next.services.some((s) => s.id === id)) id = `${id}-${d.port}`;
+          if (next.services.some((s) => s.url === d.url)) continue;
+          next.services.push({
+            id,
+            name: d.name,
+            role: d.role || 'service',
+            ip: d.port === 80 || d.port === 443 ? d.ip : `${d.ip}:${d.port}`,
+            url: d.url,
+            iconUrl: d.iconUrl || 'icons/docker.svg',
+            description: d.description || `Auto-discovered on ${d.ip}:${d.port}.`,
+            group: groupId,
+            parentNode: next.groups.find((g) => g.id === groupId)?.kind === 'zone' ? groupId : switchId,
+            embed: false,
+          });
+          added++;
+        }
+      }
+      this._commit(next, `Imported ${added} discovered service${added === 1 ? '' : 's'}`);
+    });
+  }
+
+  /* --------------------------------------------------- Settings & JSON -- */
+  _renderSettings(body) {
+    const topo = this.store.topology;
+    const sc = topo.statusConfig;
+    body.innerHTML = `
+      <form class="adm-form" id="settings-form">
+        <h3>Portal Branding</h3>
+        <div class="adm-grid2">
+          <label>Title<input class="adm-input" name="title" value="${esc(topo.meta.title)}"></label>
+          <label>Subtitle<input class="adm-input" name="subtitle" value="${esc(topo.meta.subtitle)}"></label>
+        </div>
+
+        <h3>Uptime Kuma Health Integration</h3>
+        <div class="adm-grid2">
+          <label>Status Mode
+            <select class="adm-input" name="mode">
+              <option value="simulated" ${sc.mode === 'simulated' ? 'selected' : ''}>Simulated (demo)</option>
+              <option value="auto" ${sc.mode === 'auto' ? 'selected' : ''}>Auto (Kuma with simulated fallback)</option>
+              <option value="kuma" ${sc.mode === 'kuma' ? 'selected' : ''}>Uptime Kuma only</option>
+            </select>
+          </label>
+          <label>Status Page Slug<input class="adm-input" name="statusPageSlug" value="${esc(sc.statusPageSlug)}" placeholder="homelab"></label>
+        </div>
+        <label>Uptime Kuma Base URL ${this.store.mode === 'server' ? '<small>(auto-proxied via Docker backend — zero CORS!)</small>' : ''}
+          <input class="adm-input" name="kumaBaseUrl" value="${esc(sc.kumaBaseUrl)}" placeholder="https://status.example.com">
+        </label>
+        <div class="adm-form-foot">
+          <button class="btn-primary" type="submit">Save Settings</button>
+        </div>
+      </form>
+
+      <div class="adm-divider"></div>
+      <h3>Import / Export <code>topology.json</code></h3>
+      <div class="adm-actions">
+        <button class="dc-btn primary" type="button" id="btn-export">⬇ Export JSON</button>
+        <label class="dc-btn">⬆ Import JSON<input type="file" id="file-import" accept=".json,application/json" hidden></label>
+        <button class="dc-btn danger" type="button" id="btn-reset">↺ Reset to Demo</button>
+        ${this.store.info.authRequired ? '<button class="dc-btn" type="button" id="btn-logout">Lock Admin</button>' : ''}
+      </div>`;
+
+    body.querySelector('#settings-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const next = clone(topo);
+      next.meta.title = String(fd.get('title') || 'HomeLab Topology').trim();
+      next.meta.subtitle = String(fd.get('subtitle') || '3D Network Map').trim();
+      next.statusConfig.mode = fd.get('mode');
+      next.statusConfig.statusPageSlug = String(fd.get('statusPageSlug') || 'homelab').trim();
+      next.statusConfig.kumaBaseUrl = String(fd.get('kumaBaseUrl') || '').trim();
+      this._commit(next, 'Settings saved');
+    });
+
+    body.querySelector('#btn-export').addEventListener('click', () => this.store.exportFile());
+    body.querySelector('#file-import').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = normalizeTopology(JSON.parse(await file.text()));
+        await this._commit(parsed, `Imported ${file.name}`);
+      } catch (err) {
+        this.onNotify?.(`Invalid JSON: ${err.message}`, 'danger');
+      }
+      e.target.value = '';
+    });
+    body.querySelector('#btn-reset').addEventListener('click', async () => {
+      const starter = await this.store.resetToStarter();
+      this.onApply(starter);
+      this.onNotify?.('Reset to starter demo topology', 'info');
+      this.render();
+    });
+    body.querySelector('#btn-logout')?.addEventListener('click', () => {
+      this.store.logout();
+      this.render();
+    });
+  }
+}

@@ -1,0 +1,242 @@
+{
+  "meta": {
+    "title": "HomeLab Topology",
+    "subtitle": "3D Network Map"
+  },
+  "virtualNodes": [
+    {
+      "id": "wan",
+      "name": "ISP / WAN",
+      "position": [0, 16, -10],
+      "color": "#67e8f9"
+    }
+  ],
+  "groups": [
+    {
+      "id": "core",
+      "name": "Core Network",
+      "ip": "192.168.1.1",
+      "kind": "zone",
+      "center": [0, 0, -2],
+      "radius": 6.8,
+      "color": "#22d3ee",
+      "parentNode": "wan",
+      "showHub": false
+    },
+    {
+      "id": "docker-host",
+      "name": "Docker Host",
+      "ip": "192.168.1.10",
+      "kind": "zone",
+      "center": [-19, 0, 9],
+      "color": "#34d399",
+      "parentNode": "core-switch",
+      "hubLabel": "Linux Server · Docker"
+    },
+    {
+      "id": "nas-host",
+      "name": "NAS & Apps",
+      "ip": "192.168.1.20",
+      "kind": "zone",
+      "center": [19, 0, 9],
+      "color": "#22d3ee",
+      "parentNode": "core-switch",
+      "hubLabel": "NAS · Storage & Apps"
+    },
+    {
+      "id": "lan",
+      "name": "LAN Nodes",
+      "ip": ".30 / .40",
+      "kind": "standalone",
+      "center": [0, 0, 21],
+      "color": "#67e8f9"
+    }
+  ],
+  "services": [
+    {
+      "id": "modem",
+      "name": "ISP Modem",
+      "role": "modem",
+      "ip": "192.168.100.1",
+      "url": "http://192.168.100.1",
+      "iconUrl": "icons/unifi.svg",
+      "description": "Fiber / DOCSIS modem bridging ISP uplink to the primary firewall.",
+      "group": "core",
+      "parentNode": "wan",
+      "position": [0, 11.4, -7.2],
+      "embed": false,
+      "embedReason": "Demo placeholder — edit this node in the Admin Panel with your own modem address."
+    },
+    {
+      "id": "router",
+      "name": "Firewall / Router",
+      "role": "router",
+      "ip": "192.168.1.1",
+      "url": "https://192.168.1.1",
+      "iconUrl": "icons/pfsense.svg",
+      "description": "Primary gateway router managing VLANs, firewall rules, DHCP, and VPN tunnels.",
+      "group": "core",
+      "parentNode": "modem",
+      "statusEndpoint": "Router",
+      "position": [0, 7.4, -3.5],
+      "sandbox": true,
+      "embed": false,
+      "embedReason": "Demo placeholder — update the URL in the Admin Panel to point to your router."
+    },
+    {
+      "id": "core-switch",
+      "name": "Core Switch",
+      "role": "switch",
+      "ip": "192.168.1.2",
+      "url": "https://192.168.1.2",
+      "iconUrl": "icons/juniper.svg",
+      "description": "Managed L2/L3 core switch distributing trunk and access ports across the lab.",
+      "group": "core",
+      "parentNode": "router",
+      "statusEndpoint": "Core Switch",
+      "position": [0, 3.3, 0.8],
+      "embed": false,
+      "embedReason": "Demo placeholder — update with your managed switch UI URL."
+    },
+    {
+      "id": "adguard",
+      "name": "AdGuard Home",
+      "role": "service",
+      "ip": "192.168.1.10:3000",
+      "url": "http://192.168.1.10:3000",
+      "iconUrl": "icons/adguard-home.svg",
+      "description": "Network-wide DNS sinkhole, ad blocking, and local split-horizon DNS.",
+      "group": "docker-host",
+      "parentNode": "docker-host",
+      "statusEndpoint": "AdGuard Home",
+      "embed": false
+    },
+    {
+      "id": "portainer",
+      "name": "Portainer",
+      "role": "service",
+      "ip": "192.168.1.10:9443",
+      "url": "https://192.168.1.10:9443",
+      "iconUrl": "icons/portainer.svg",
+      "description": "Container management dashboard for Docker hosts and Compose stacks.",
+      "group": "docker-host",
+      "parentNode": "docker-host",
+      "statusEndpoint": "Portainer",
+      "embed": false
+    },
+    {
+      "id": "npm",
+      "name": "Nginx Proxy Manager",
+      "role": "service",
+      "ip": "192.168.1.10:81",
+      "url": "http://192.168.1.10:81",
+      "iconUrl": "icons/nginx-proxy-manager.svg",
+      "description": "Reverse proxy with automatic Let's Encrypt SSL certificates.",
+      "group": "docker-host",
+      "parentNode": "docker-host",
+      "statusEndpoint": "Nginx Proxy Manager",
+      "embed": false
+    },
+    {
+      "id": "uptime-kuma",
+      "name": "Uptime Kuma",
+      "role": "service",
+      "ip": "192.168.1.10:3001",
+      "url": "http://192.168.1.10:3001",
+      "iconUrl": "icons/uptime-kuma.svg",
+      "description": "Self-hosted uptime monitoring and status pages for every lab service.",
+      "group": "docker-host",
+      "parentNode": "docker-host",
+      "statusEndpoint": "self",
+      "embed": false
+    },
+    {
+      "id": "nas",
+      "name": "TrueNAS",
+      "role": "service",
+      "ip": "192.168.1.20",
+      "url": "https://192.168.1.20",
+      "iconUrl": "icons/truenas.svg",
+      "description": "ZFS storage pools, SMB/NFS shares, snapshots, and containerized apps.",
+      "group": "nas-host",
+      "parentNode": "nas-host",
+      "statusEndpoint": "TrueNAS",
+      "embed": false
+    },
+    {
+      "id": "home-assistant",
+      "name": "Home Assistant",
+      "role": "service",
+      "ip": "192.168.1.20:8123",
+      "url": "http://192.168.1.20:8123",
+      "iconUrl": "icons/home-assistant.svg",
+      "description": "Local-first smart home automation hub and IoT dashboard.",
+      "group": "nas-host",
+      "parentNode": "nas-host",
+      "statusEndpoint": "Home Assistant",
+      "embed": false
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud Storage",
+      "role": "service",
+      "ip": "192.168.1.20:9200",
+      "url": "https://192.168.1.20:9200",
+      "iconUrl": "icons/opencloud.svg",
+      "description": "Self-hosted file sync, sharing, and collaborative workspace.",
+      "group": "nas-host",
+      "parentNode": "nas-host",
+      "statusEndpoint": "Cloud",
+      "embed": false
+    },
+    {
+      "id": "chat",
+      "name": "Team Chat",
+      "role": "service",
+      "ip": "192.168.1.20:8065",
+      "url": "http://192.168.1.20:8065",
+      "iconUrl": "icons/mattermost.svg",
+      "description": "Self-hosted messaging and alert notifications for homelab events.",
+      "group": "nas-host",
+      "parentNode": "nas-host",
+      "statusEndpoint": "Mattermost",
+      "embed": false
+    },
+    {
+      "id": "compute-node",
+      "name": "Compute / AI Node",
+      "role": "host",
+      "ip": "192.168.1.30",
+      "url": "http://192.168.1.30",
+      "iconUrl": "icons/docker.svg",
+      "description": "Dedicated GPU / hypervisor host for VMs, local LLMs, and lab workloads.",
+      "group": "lan",
+      "parentNode": "core-switch",
+      "statusEndpoint": "Compute Node",
+      "position": [-8, 3.4, 21],
+      "embed": false
+    },
+    {
+      "id": "backup-nas",
+      "name": "Backup NAS",
+      "role": "host",
+      "ip": "192.168.1.40",
+      "url": "https://192.168.1.40:5001",
+      "iconUrl": "icons/synology.svg",
+      "description": "Dedicated backup appliance storing automated snapshots and archives.",
+      "group": "lan",
+      "parentNode": "core-switch",
+      "statusEndpoint": "Backup NAS",
+      "position": [8, 3.4, 21],
+      "embed": false
+    }
+  ],
+  "statusConfig": {
+    "mode": "simulated",
+    "kumaBaseUrl": "",
+    "statusPageSlug": "homelab",
+    "pollIntervalMs": 30000,
+    "requestTimeoutMs": 6000,
+    "probeDirectUrls": false
+  }
+}

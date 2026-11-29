@@ -1,0 +1,173 @@
+import { DEFAULT_TOPOLOGY } from './config.js';
+
+const STORAGE_KEY = 'homelab-topology-3d:v1';
+const TOKEN_KEY = 'homelab-topology-3d:token';
+
+function clone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+export function normalizeTopology(raw) {
+  const base = clone(DEFAULT_TOPOLOGY);
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    meta: { ...base.meta, ...(src.meta || {}) },
+    virtualNodes: Array.isArray(src.virtualNodes) ? src.virtualNodes : base.virtualNodes,
+    groups: Array.isArray(src.groups) ? src.groups : base.groups,
+    services: Array.isArray(src.services) ? src.services : base.services,
+    statusConfig: { ...base.statusConfig, ...(src.statusConfig || {}) },
+  };
+}
+
+export function slugify(str, fallback = 'node') {
+  const s = String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return s || `${fallback}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Unified persistence & backend capability client.
+ * - Detects whether the Docker/Node backend (`/api/info`) is running.
+ * - Falls back seamlessly to static mode (`localStorage` + `./topology.json`).
+ */
+export class TopologyStore {
+  constructor() {
+    this.mode = 'static'; // 'server' | 'static'
+    this.info = { scanner: false, authRequired: false, defaultSubnet: '192.168.1.0/24', version: '2.0.0' };
+    this.token = sessionStorage.getItem(TOKEN_KEY) || '';
+    this.topology = null;
+  }
+
+  _headers(extra = {}) {
+    const h = { 'Content-Type': 'application/json', ...extra };
+    if (this.token) h['X-Admin-Token'] = this.token;
+    return h;
+  }
+
+  async init() {
+    // 1. Probe self-hosted backend
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 1800);
+      const res = await fetch('/api/info', { signal: ctrl.signal, headers: this._headers() });
+      clearTimeout(t);
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        this.info = await res.json();
+        this.mode = 'server';
+        const tr = await fetch('/api/topology', { headers: this._headers() });
+        if (tr.ok) {
+          this.topology = normalizeTopology(await tr.json());
+          return this.topology;
+        }
+      }
+    } catch {
+      this.mode = 'static';
+    }
+
+    // 2. Static mode: prefer localStorage edits, else fetch public/topology.json
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        this.topology = normalizeTopology(JSON.parse(saved));
+        return this.topology;
+      }
+    } catch {
+      /* ignore corrupt localStorage */
+    }
+    this.topology = await this.fetchStarter();
+    return this.topology;
+  }
+
+  async fetchStarter() {
+    try {
+      const res = await fetch('./topology.json', { cache: 'no-store' });
+      if (res.ok) return normalizeTopology(await res.json());
+    } catch {
+      /* fallback */
+    }
+    return clone(DEFAULT_TOPOLOGY);
+  }
+
+  get isLocked() {
+    return this.mode === 'server' && this.info.authRequired && !this.info.authenticated;
+  }
+
+  async login(password) {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) throw new Error('Invalid password');
+    const data = await res.json();
+    this.token = data.token;
+    sessionStorage.setItem(TOKEN_KEY, this.token);
+    this.info.authenticated = true;
+    return true;
+  }
+
+  logout() {
+    this.token = '';
+    sessionStorage.removeItem(TOKEN_KEY);
+    if (this.info.authRequired) this.info.authenticated = false;
+  }
+
+  async save(topology) {
+    const clean = normalizeTopology(topology);
+    this.topology = clean;
+    if (this.mode === 'server') {
+      const res = await fetch('/api/topology', {
+        method: 'PUT',
+        headers: this._headers(),
+        body: JSON.stringify(clean),
+      });
+      if (res.status === 401) {
+        this.info.authenticated = false;
+        throw new Error('Admin authentication required');
+      }
+      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      return clean;
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    return clean;
+  }
+
+  async resetToStarter() {
+    const starter = await this.fetchStarter();
+    localStorage.removeItem(STORAGE_KEY);
+    if (this.mode === 'server') {
+      await this.save(starter);
+    } else {
+      this.topology = starter;
+    }
+    return starter;
+  }
+
+  async scanNetwork(subnet) {
+    if (this.mode !== 'server') throw new Error('Network scanner requires Docker / self-hosted backend mode.');
+    const res = await fetch('/api/scan', {
+      method: 'POST',
+      headers: this._headers(),
+      body: JSON.stringify({ subnet }),
+    });
+    if (res.status === 401) {
+      this.info.authenticated = false;
+      throw new Error('Admin authentication required');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Scan failed (${res.status})`);
+    return data;
+  }
+
+  exportFile(topology = this.topology) {
+    const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'topology.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}

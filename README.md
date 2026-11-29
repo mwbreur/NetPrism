@@ -1,0 +1,137 @@
+<div align="center">
+
+# ⚡ HomeLab Topology 3D
+
+**An interactive, dark-mode cyber/glassmorphic 3D Network Topology & Service Dashboard for your Homelab.**
+
+[![Three.js](https://img.shields.io/badge/Three.js-0.170-22d3ee?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-646cff?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-34d399?style=flat-square&logo=docker&logoColor=white)](Dockerfile)
+[![Node.js](https://img.shields.io/badge/Backend-Zero--Dep%20Node.js-34d399?style=flat-square&logo=nodedotjs&logoColor=white)](server/index.js)
+[![License: MIT](https://img.shields.io/badge/License-MIT-fbbf24?style=flat-square)](LICENSE)
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/preview-3d.png" alt="3D Homelab Network Topology Overview" /><br />
+      <sub><b>3D Spatial Topology, Hardware Zones &amp; 2D Radar</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/preview-admin.png" alt="Built-in Admin Topology Editor" /><br />
+      <sub><b>Built-in Admin Panel, Live Editor &amp; LAN Auto-Scanner</b></sub>
+    </td>
+  </tr>
+</table>
+
+</div>
+
+---
+
+## ✨ Features
+
+- **Data-Driven 3D Topology:** Visualize your **ISP Modem, Router/Firewall, Switches, Host Hubs (shared glowing hex zones), Standalone LAN Nodes, and Self-Hosted Services** in 3D space.
+- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, pick from 25+ homelab icon presets (or any custom SVG/PNG URL), customize zone glow colors, and **Import / Export `topology.json`**.
+- **Animated Bi-Directional Traffic Pulses:** Glowing 3D spline cables connecting `WAN → Modem → Router → Switch → Host Hubs → Services` with distinct outbound (emerald) and inbound (cyan) pulses that dynamically shift to amber/red on degradation or outage.
+- **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page (with automatic **Simulated** fallback mode and interactive outage simulation).
+- **Performance & LOD Panels:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in, and unload cleanly on exit.
+- **Dual Camera Navigation & 2D Radar:** Switch between **Orbit** and **Free-Fly** (`WASD` / arrows + `Q`/`E` + `Shift` boost), jump to any node from the top HUD bar, and navigate using the top-down **2D Radar Minimap** with live FOV cone.
+- **Optional LAN Auto-Scanner (Docker Mode):** Scans private RFC1918 subnets (`10.x`, `172.16–31.x`, `192.168.x`) across 18 common homelab ports and auto-fingerprints **24+ services** (pfSense, OPNsense, UniFi, Juniper, Proxmox, TrueNAS, Synology, AdGuard Home, Pi-hole, Portainer, Nginx Proxy Manager, Home Assistant, Uptime Kuma, Nextcloud, OpenCloud, Mattermost, Jellyfin, Plex, Grafana, Vaultwarden, Gitea, Ollama, Traefik, Cockpit).
+
+---
+
+## 🚀 Deployment Modes (One Repository)
+
+### Option 1: Self-Hosted Docker (Recommended — Persistent Storage + LAN Scanner + Zero-CORS Kuma Proxy)
+
+```bash
+git clone https://github.com/mwbreur/homelab-topology-3d.git
+cd homelab-topology-3d
+docker compose up -d
+```
+
+Open **`http://localhost:8080`** and click **`⚙ Admin`** to edit your topology or run a LAN scan.
+
+Want the included **Nginx reverse proxy** in front of the app too?
+
+```bash
+docker compose --profile nginx up -d
+# Available at http://localhost:8088
+```
+
+#### Environment Variables (`docker-compose.yml`)
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | HTTP listen port |
+| `DATA_DIR` | `/data` | Persistent directory storing `topology.json` |
+| `ADMIN_PASSWORD` | *(empty)* | Set a password to lock editing & LAN scanning behind a login prompt |
+| `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (e.g. `192.168.1.0/24`) |
+| `DISABLE_SCANNER` | `false` | Set to `true` to disable `/api/scan` completely |
+
+> **Tip:** On Linux hosts, uncomment `network_mode: host` in `docker-compose.yml` if your container needs direct LAN access for scanning.
+
+---
+
+### Option 2: Manual / Static Hosting (GitHub Pages, Nginx, Caddy, Cloudflare Pages)
+
+No backend needed — build and upload `dist/`:
+
+```bash
+npm install
+npm run build
+# Upload the contents of dist/ to any static webserver
+```
+
+- Opens with the starter demo topology (`public/topology.json`).
+- All edits in **`⚙ Admin`** save automatically to `localStorage`.
+- Use **Admin → Settings & JSON → Export JSON** to download your `topology.json` and drop it into `dist/` as the default for all visitors.
+
+---
+
+## 🎮 Controls
+
+| Input | Action |
+|---|---|
+| `Drag` / `Right-Drag` / `Scroll` | Orbit, pan, zoom (Orbit mode) |
+| `F` | Toggle **Orbit** / **Free-Fly** mode |
+| `W A S D` / Arrow keys + `Q` / `E` | Fly horizontally & vertically (`Shift` to boost) |
+| `Click` a 3D panel or HUD chip | Focus camera + mount live iframe / Control Card |
+| `Esc` / click outside | Exit focus mode & unload iframe |
+| `O` | Return to Overview |
+| `G` | Toggle **Admin Topology Editor** |
+| `H` | Collapse / expand Controls overlay |
+
+---
+
+## 🛠️ Local Development
+
+```bash
+npm install
+
+# Frontend dev server (http://localhost:5173)
+npm run dev
+
+# Optional: run the zero-dependency Node backend on http://localhost:8080
+npm run build && npm start
+```
+
+---
+
+## 🔌 Backend REST API (Docker Mode)
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/info` | Backend capabilities, auth state, and auto-detected LAN subnet |
+| `POST /api/auth` | Authenticate with `ADMIN_PASSWORD` → returns `X-Admin-Token` |
+| `GET /api/topology` | Fetch persisted `/data/topology.json` |
+| `PUT /api/topology` | Save updated topology to disk *(protected if `ADMIN_PASSWORD` set)* |
+| `POST /api/scan` | Scan a private RFC1918 CIDR and fingerprint services *(protected if `ADMIN_PASSWORD` set)* |
+| `GET /api/kuma/*` | Built-in zero-CORS proxy to your configured `statusConfig.kumaBaseUrl` |
+
+---
+
+## 📄 License
+
+[MIT](LICENSE)

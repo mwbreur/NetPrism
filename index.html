@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HomeLab Topology 3D</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect x=%274%27 y=%274%27 width=%2792%27 height=%2792%27 rx=%2722%27 fill=%27%2305070f%27 stroke=%27%2322d3ee%27 stroke-width=%276%27/%3E%3Cpolygon points=%2756,16 26,55 48,55 42,84 74,44 52,44%27 fill=%27%2322d3ee%27/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="app">
+    <div id="stage"></div>
+    <div class="bg-vignette" aria-hidden="true"></div>
+
+    <!-- ───────────── Top HUD ───────────── -->
+    <header id="hud" class="hud-top">
+      <div class="brand" aria-label="HomeLab Topology">
+        <svg class="brand-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
+          <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-title" id="brand-title">HomeLab Topology</span>
+          <span class="brand-sub" id="brand-sub">3D Network Map</span>
+        </span>
+      </div>
+      <nav id="hud-nav" class="hud-nav" aria-label="Services and host groups"></nav>
+      <div class="hud-right">
+        <div id="hud-source" class="header-status" data-src="init"><i class="status-dot"></i><span>Connecting</span></div>
+        <div id="hud-counts" class="hud-counts"></div>
+        <button id="btn-mode" class="seg" type="button" title="Toggle orbit / free-fly (F)">
+          <span data-m="orbit">Orbit</span><span data-m="fly">Fly</span>
+        </button>
+        <button id="btn-admin" class="btn-ghost" type="button" title="Open Topology Editor &amp; LAN Scanner (G)">⚙ Admin</button>
+        <button id="btn-overview" class="btn-primary" type="button" title="Back to overview (O)">⌂ Overview</button>
+      </div>
+    </header>
+
+    <div id="focus-banner" class="focus-banner"></div>
+    <div id="toasts" class="toasts"></div>
+    <div id="admin-root" class="adm-root"></div>
+
+    <!-- ───────────── Bottom-left: help + legend ───────────── -->
+    <aside id="help" class="glass help">
+      <button class="help-toggle" type="button" onclick="this.parentElement.classList.toggle('is-collapsed')">
+        <span>// Controls</span><span class="chev">▾</span>
+      </button>
+      <div class="help-body">
+        <div class="help-row mode-orbit"><kbd>Drag</kbd> orbit <kbd>R-Drag</kbd> pan <kbd>Wheel</kbd> zoom</div>
+        <div class="help-row mode-fly"><kbd>Drag</kbd> look around <kbd>Wheel</kbd> dolly</div>
+        <div class="help-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows move · <kbd>Q</kbd><kbd>E</kbd> down / up · <kbd>Shift</kbd> boost</div>
+        <div class="help-row"><kbd>Click</kbd> panel to focus · <kbd>Esc</kbd> exit · <kbd>F</kbd> fly · <kbd>O</kbd> overview · <kbd>G</kbd> admin</div>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-dot legend-out"></span>Request out</span>
+        <span class="legend-item"><span class="legend-dot legend-back"></span>Response back</span>
+        <span class="legend-item"><span class="legend-dot legend-warn"></span>Degraded</span>
+        <span class="legend-item"><span class="legend-dot legend-down"></span>Unreachable</span>
+      </div>
+    </aside>
+
+    <!-- ───────────── Bottom-right: radar ───────────── -->
+    <aside class="radar-wrap glass">
+      <div class="radar-head"><span>// Radar</span><span id="fps">— FPS</span></div>
+      <canvas id="radar" width="220" height="220" title="Click to fly there"></canvas>
+      <div class="radar-foot" id="campos">X 0 Y 0 Z 0</div>
+    </aside>
+  </div>
+
+  <div id="loader" class="loader">
+    <svg class="brand-mark loader-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+      <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
+      <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
+    </svg>
+    <div class="loader-text">Initialising network map…</div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
