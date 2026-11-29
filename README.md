@@ -12,6 +12,13 @@
 
 <br />
 
+<img src="docs/demo.gif" alt="HomeLab Topology 3D — Live Interactive Demo" width="760" />
+
+<sub><i>3D orbit &amp; animated traffic pulses · Zoom-in LOD panel · Built-in Admin Topology Editor</i></sub>
+
+<details>
+<summary>📸 Static Screenshots (3D Overview &amp; Topology Editor)</summary>
+<br />
 <table>
   <tr>
     <td width="50%" align="center">
@@ -24,6 +31,7 @@
     </td>
   </tr>
 </table>
+</details>
 
 </div>
 
