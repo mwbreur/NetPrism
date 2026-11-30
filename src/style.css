@@ -461,7 +461,10 @@ kbd {
   transition: transform 0.15s, box-shadow 0.15s;
 }
 .adm-cswatch:hover { transform: scale(1.15); box-shadow: 0 0 12px currentColor; }
-.adm-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; }
+.adm-icon-bar { display: flex; gap: 6px; align-items: center; }
+.adm-icon-bar .adm-input { flex: 1; min-width: 0; }
+.adm-icon-bar .dc-btn { padding: 6px 10px; font-size: 9.5px; }
+.adm-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 4px; }
 .adm-icon-pick {
   height: 36px; border-radius: 9px; display: grid; place-items: center;
   background: rgba(34, 211, 238, 0.06); border: 1px solid rgba(34, 211, 238, 0.2); transition: all 0.15s;

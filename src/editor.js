@@ -311,12 +311,17 @@ export class AdminEditor {
 
         <label>Description<textarea class="adm-input" name="description" rows="2" placeholder="Short description shown on the 3D panel">${esc(existing?.description || '')}</textarea></label>
 
-        <label>Icon URL (local <code>icons/...</code> or https SVG/PNG)
+        <label>Icon URL (local <code>icons/...</code>, <code>thesvg.org</code>, or any SVG/PNG URL)
           <input class="adm-input" name="iconUrl" id="icon-input" value="${esc(existing?.iconUrl || 'icons/docker.svg')}">
         </label>
-        <div class="adm-icons">
+        <div class="adm-icon-bar">
+          <input class="adm-input" type="text" id="icon-filter" placeholder="Filter ${ICON_PRESETS.length} brand icons or type any thesvg.org slug…">
+          <button class="dc-btn" type="button" id="btn-use-thesvg" title="Load https://thesvg.org/icons/<slug>/default.svg">Use slug</button>
+          <a class="dc-btn" href="https://thesvg.org/" target="_blank" rel="noopener" title="Browse thousands more SVG icons">thesvg.org ↗</a>
+        </div>
+        <div class="adm-icons" id="icon-grid">
           ${ICON_PRESETS.map(
-            (ic) => `<button type="button" class="adm-icon-pick" data-icon="${esc(ic.url)}" title="${esc(ic.label)}"><img src="${esc(ic.url)}" alt="" loading="lazy"></button>`
+            (ic) => `<button type="button" class="adm-icon-pick" data-icon="${esc(ic.url)}" data-label="${esc(ic.label.toLowerCase())}" title="${esc(ic.label)}"><img src="${esc(ic.url)}" alt="" loading="lazy"></button>`
           ).join('')}
         </div>
 
@@ -356,6 +361,19 @@ export class AdminEditor {
         body.querySelector('#icon-input').value = b.dataset.icon;
       })
     );
+    const iconFilter = body.querySelector('#icon-filter');
+    iconFilter?.addEventListener('input', () => {
+      const q = iconFilter.value.trim().toLowerCase();
+      body.querySelectorAll('#icon-grid [data-icon]').forEach((b) => {
+        b.style.display = !q || b.dataset.label.includes(q) ? '' : 'none';
+      });
+    });
+    body.querySelector('#btn-use-thesvg')?.addEventListener('click', () => {
+      const slug = slugify(iconFilter?.value || '', '');
+      if (!slug) return;
+      body.querySelector('#icon-input').value = `https://thesvg.org/icons/${slug}/default.svg`;
+      this.onNotify?.(`Set icon to thesvg.org/${slug}`, 'info');
+    });
     body.querySelector('#svc-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
