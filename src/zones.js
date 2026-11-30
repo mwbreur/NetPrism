@@ -489,6 +489,8 @@ export class ZoneManager {
           );
           disc.rotation.x = -Math.PI / 2;
           const ped = new THREE.Group();
+          ring.userData.dragServiceId = s.id;
+          disc.userData.dragServiceId = s.id;
           ped.add(ring, disc);
           if (g.kind === 'floating') {
             ped.position.set(p.x, bottom, p.z);
@@ -539,11 +541,11 @@ export class ZoneManager {
     if (z?.hubLabel?.setTelemetry) z.hubLabel.setTelemetry(telemetry);
   }
 
-  /** Returns meshes representing draggable host zones (platform discs & hub racks). */
+  /** Returns meshes representing draggable host zones (platform discs & hub racks) and standalone pedestals. */
   getDragTargets() {
     const out = [];
     this.root.traverse((o) => {
-      if (o.isMesh && o.userData.dragGroupId) out.push(o);
+      if (o.isMesh && (o.userData.dragGroupId || o.userData.dragServiceId)) out.push(o);
     });
     return out;
   }

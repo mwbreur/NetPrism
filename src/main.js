@@ -417,7 +417,10 @@ async function main() {
       return { kind: 'service', id: p.service.id };
     }
     const zoneHit = zones ? raycaster.intersectObjects(zones.getDragTargets(), false)[0] : null;
-    if (zoneHit) return { kind: 'group', id: zoneHit.object.userData.dragGroupId };
+    if (zoneHit) {
+      if (zoneHit.object.userData.dragServiceId) return { kind: 'service', id: zoneHit.object.userData.dragServiceId };
+      return { kind: 'group', id: zoneHit.object.userData.dragGroupId };
+    }
     return null;
   };
 
@@ -442,52 +445,58 @@ async function main() {
     hovered = null;
     if (!dragging) renderer.domElement.style.cursor = '';
   });
-  renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (moveMode && e.button === 0 && !admin.isOpen && !palette.isOpen) {
-      setPointer(e);
-      const hit = pickDragTarget();
-      const pt = hit ? rayFloor() : null;
-      if (hit && pt) {
-        if (hit.kind === 'group') {
-          const g = groupsById.get(hit.id);
-          dragging = {
-            kind: 'group',
-            id: g.id,
-            name: g.name,
-            startX: g.center[0],
-            startZ: g.center[2],
-            curX: g.center[0],
-            curZ: g.center[2],
-            offsetX: g.center[0] - pt.x,
-            offsetZ: g.center[2] - pt.z,
-          };
-          snapRing.scale.setScalar(g.radius || 5);
-        } else {
-          const p = panels.get(hit.id);
-          const pos = p.basePosition;
-          dragging = {
-            kind: 'service',
-            id: p.service.id,
-            name: p.service.name,
-            startX: pos.x,
-            startZ: pos.z,
-            curX: pos.x,
-            curZ: pos.z,
-            y: pos.y,
-            offsetX: pos.x - pt.x,
-            offsetZ: pos.z - pt.z,
-          };
-          snapRing.scale.setScalar(2.1);
+  renderer.domElement.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (moveMode && e.button === 0 && !admin.isOpen && !palette.isOpen) {
+        setPointer(e);
+        const hit = pickDragTarget();
+        const pt = hit ? rayFloor() : null;
+        if (hit && pt) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          if (hit.kind === 'group') {
+            const g = groupsById.get(hit.id);
+            dragging = {
+              kind: 'group',
+              id: g.id,
+              name: g.name,
+              startX: g.center[0],
+              startZ: g.center[2],
+              curX: g.center[0],
+              curZ: g.center[2],
+              offsetX: g.center[0] - pt.x,
+              offsetZ: g.center[2] - pt.z,
+            };
+            snapRing.scale.setScalar(g.radius || 5);
+          } else {
+            const p = panels.get(hit.id);
+            const pos = p.basePosition;
+            dragging = {
+              kind: 'service',
+              id: p.service.id,
+              name: p.service.name,
+              startX: pos.x,
+              startZ: pos.z,
+              curX: pos.x,
+              curZ: pos.z,
+              y: pos.y,
+              offsetX: pos.x - pt.x,
+              offsetZ: pos.z - pt.z,
+            };
+            snapRing.scale.setScalar(2.1);
+          }
+          snapRing.position.set(dragging.curX, 0.08, dragging.curZ);
+          snapRing.visible = true;
+          nav.controls.enabled = false;
+          renderer.domElement.style.cursor = 'grabbing';
+          return;
         }
-        snapRing.position.set(dragging.curX, 0.08, dragging.curZ);
-        snapRing.visible = true;
-        nav.controls.enabled = false;
-        renderer.domElement.style.cursor = 'grabbing';
-        return;
       }
-    }
-    downInfo = { x: e.clientX, y: e.clientY, t: performance.now() };
-  });
+      downInfo = { x: e.clientX, y: e.clientY, t: performance.now() };
+    },
+    { capture: true }
+  );
   renderer.domElement.addEventListener('pointerup', async (e) => {
     if (dragging) {
       const d = dragging;
