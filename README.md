@@ -43,8 +43,10 @@
 
 ## ✨ Features
 
-- **Data-Driven 3D Topology:** Visualize your **ISP Modem, Router/Firewall, Switches, Host Hubs (shared glowing hex zones), Standalone LAN Nodes, and Self-Hosted Services** in 3D space.
-- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, pick from 25+ homelab icon presets (or any custom SVG/PNG URL), customize zone glow colors, and **Import / Export `topology.json`**.
+- **Data-Driven 3D Topology:** Visualize your **ISP Modem, Router/Firewall, Switches, Host Hubs (shared glowing hex zones), Standalone LAN Nodes, Access Points, IoT Devices, Security Cameras/NVR, and Self-Hosted Services** in 3D space.
+- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, search **60+ curated 1-per-brand icons** from [thesvg.org](https://thesvg.org/) (plus a custom slug loader for thousands more), customize zone glow colors, and **Import / Export `topology.json`**.
+- **3D Drag-to-Move Layout Mode (`✥ Move 3D` / `M`):** Locked behind Admin auth — grab any host hub or standalone node directly on the 3D floor to reposition it with **2-unit grid snapping** (hold `Alt` for free placement) and automatic cable/radar re-routing.
+- **Foldable Top HUD Bar & 2D Radar:** Host groups start cleanly folded with live health indicator dots and expand on click so large 25+ host labs stay compact and readable.
 - **Animated Bi-Directional Traffic Pulses:** Glowing 3D spline cables connecting `WAN → Modem → Router → Switch → Host Hubs → Services` with distinct outbound (emerald) and inbound (cyan) pulses that dynamically shift to amber/red on degradation or outage.
 - **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page (with automatic **Simulated** fallback mode and interactive outage simulation).
 - **Performance & LOD Panels:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in, and unload cleanly on exit.
@@ -139,7 +141,9 @@ npm run build
 | `Click` a 3D panel or HUD chip | Focus camera + mount live iframe / Control Card |
 | `Esc` / click outside | Exit focus mode & unload iframe |
 | `O` | Return to Overview |
+| `Ctrl+K` / `/` | Open **Quick-Jump Command Palette** |
 | `G` | Toggle **Admin Topology Editor** |
+| `M` | Toggle **3D Drag Layout Mode** *(admin-gated; `Alt` disables grid snap)* |
 | `H` | Collapse / expand Controls overlay |
 
 ---

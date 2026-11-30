@@ -32,7 +32,7 @@ export function slugify(str, fallback = 'node') {
 export class TopologyStore {
   constructor() {
     this.mode = 'static'; // 'server' | 'static'
-    this.info = { scanner: false, telemetry: false, authRequired: false, defaultSubnet: '192.168.1.0/24', version: '1.2.1' };
+    this.info = { scanner: false, telemetry: false, authRequired: false, defaultSubnet: '192.168.1.0/24', version: '1.3.0' };
     this.token = sessionStorage.getItem(TOKEN_KEY) || '';
     this.topology = null;
   }
