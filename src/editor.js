@@ -41,11 +41,12 @@ function parsePos(x, y, z) {
 }
 
 export class AdminEditor {
-  constructor(root, { store, onApply, onNotify }) {
+  constructor(root, { store, onApply, onNotify, onStartMove }) {
     this.root = root;
     this.store = store;
     this.onApply = onApply;
     this.onNotify = onNotify;
+    this.onStartMove = onStartMove;
     this.tab = 'nodes';
     this.editingServiceId = null; // id or '__new__'
     this.editingGroupId = null; // id or '__new__'
@@ -212,6 +213,7 @@ export class AdminEditor {
       <div class="adm-toolbar">
         <span class="adm-count">${topo.services.length} nodes &amp; services</span>
         <div class="adm-quick">
+          <button class="dc-btn" type="button" data-act="start-move" title="Drag hubs &amp; nodes on the 3D floor">✥ Move 3D</button>
           <button class="dc-btn" type="button" data-add="modem">+ Modem</button>
           <button class="dc-btn" type="button" data-add="router">+ Router</button>
           <button class="dc-btn" type="button" data-add="switch">+ Switch</button>
@@ -238,6 +240,10 @@ export class AdminEditor {
           .join('')}
       </div>`;
 
+    body.querySelector('[data-act="start-move"]')?.addEventListener('click', () => {
+      this.close();
+      this.onStartMove?.();
+    });
     body.querySelectorAll('[data-add]').forEach((b) =>
       b.addEventListener('click', () => {
         this.newRole = b.dataset.add;
@@ -392,7 +398,10 @@ export class AdminEditor {
     body.innerHTML = `
       <div class="adm-toolbar">
         <span class="adm-count">${topo.groups.length} host hubs &amp; zones</span>
-        <button class="dc-btn primary" type="button" data-act="add-group">+ Add Hub / Zone</button>
+        <div class="adm-quick">
+          <button class="dc-btn" type="button" data-act="start-move" title="Drag hubs &amp; nodes on the 3D floor">✥ Move 3D</button>
+          <button class="dc-btn primary" type="button" data-act="add-group">+ Add Hub / Zone</button>
+        </div>
       </div>
       <div class="adm-list">
         ${topo.groups
@@ -414,6 +423,10 @@ export class AdminEditor {
           .join('')}
       </div>`;
 
+    body.querySelector('[data-act="start-move"]')?.addEventListener('click', () => {
+      this.close();
+      this.onStartMove?.();
+    });
     body.querySelector('[data-act="add-group"]').addEventListener('click', () => {
       this.editingGroupId = '__new__';
       this.render();

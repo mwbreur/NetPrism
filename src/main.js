@@ -111,6 +111,7 @@ async function main() {
     store,
     onApply: (topo) => applyTopology(topo),
     onNotify: (msg, kind = 'info') => toast(toasts, 'Admin', msg, kind),
+    onStartMove: () => setMoveMode(true),
   });
 
   const palette = new QuickPalette(document.getElementById('palette-root'), {
@@ -325,7 +326,6 @@ async function main() {
   }
 
   /* ------------------------------------------------------ move / snap mode -- */
-  const moveBtn = document.getElementById('btn-move');
   const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const floorHit = new THREE.Vector3();
   const snapRing = new THREE.Mesh(
@@ -340,7 +340,7 @@ async function main() {
   let moveMode = false;
   let dragging = null; // { kind: 'group'|'service', id, name, startX, startZ, curX, curZ, y, offsetX, offsetZ }
 
-  function setBannerText(kicker, title, hint) {
+  function setBannerText(kicker, title, hint, showDone = false) {
     focusBanner.textContent = '';
     const k = document.createElement('span');
     k.className = 'fb-kicker';
@@ -351,6 +351,15 @@ async function main() {
     h.className = 'fb-hint';
     h.textContent = hint;
     focusBanner.append(k, b, h);
+    if (showDone) {
+      const done = document.createElement('button');
+      done.type = 'button';
+      done.className = 'dc-btn primary';
+      done.style.cssText = 'padding:4px 12px;font-size:10px;pointer-events:auto;';
+      done.textContent = '✓ Done';
+      done.addEventListener('click', () => setMoveMode(false));
+      focusBanner.append(done);
+    }
   }
 
   function setMoveMode(on) {
@@ -364,15 +373,14 @@ async function main() {
     dragging = null;
     snapRing.visible = false;
     nav.controls.enabled = nav.mode === 'orbit';
-    moveBtn?.classList.toggle('is-active', moveMode);
+    focusBanner.style.pointerEvents = moveMode ? 'auto' : '';
     if (moveMode) {
-      setBannerText('Layout Mode', 'Drag any Hub or Node on the floor', '2-unit grid snap · Hold Alt for free · ESC to exit');
+      setBannerText('Admin Layout', 'Drag any Hub or Node on the floor', '2u snap · Alt free · ESC', true);
       focusBanner.classList.add('is-in');
     } else if (!focused) {
       focusBanner.classList.remove('is-in');
     }
   }
-  moveBtn?.addEventListener('click', () => setMoveMode(!moveMode));
 
   function snapCoord(v, free) {
     return free ? Math.round(v * 2) / 2 : Math.round(v / 2) * 2;
@@ -513,7 +521,7 @@ async function main() {
         }
       }
       if (moveMode) {
-        setBannerText('Layout Mode', 'Drag any Hub or Node on the floor', '2-unit grid snap · Hold Alt for free · ESC to exit');
+        setBannerText('Admin Layout', 'Drag any Hub or Node on the floor', '2u snap · Alt free · ESC', true);
       }
       return;
     }
