@@ -216,11 +216,16 @@ test('#2 SSRF protection blocks disallowed hosts, metadata, paths, and redirects
   const kumaUrl = await listen(mockKuma);
 
   const env = makeTempEnv();
+  const mockPort = new URL(kumaUrl).port;
   const { server } = createApp({
     distDir: env.distDir,
     dataDir: env.dataDir,
     allowUnauthenticatedAdmin: true,
-    kumaBaseUrl: kumaUrl,
+    kumaBaseUrl: `http://kuma.test:${mockPort}`,
+    kumaAllowedHosts: ['kuma.test'],
+    // The test hostname resolves to the local mock server; the proxy must pin this
+    // validated address instead of asking the OS resolver a second time.
+    lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
   });
   const base = await listen(server);
   try {
@@ -259,6 +264,53 @@ test('#2 SSRF protection blocks disallowed hosts, metadata, paths, and redirects
     });
     const blocked = await fetch(`${base2}/api/kuma/api/status-page/homelab`);
     assert.equal(blocked.status, 403);
+  } finally {
+    await close(s2);
+    env2.cleanup();
+  }
+});
+
+
+test('#2 private Kuma targets require explicit opt-in and an allowlisted hostname', async () => {
+  const env = makeTempEnv();
+  const { server } = createApp({
+    distDir: env.distDir,
+    dataDir: env.dataDir,
+    allowUnauthenticatedAdmin: true,
+    kumaBaseUrl: 'http://kuma.test',
+    kumaAllowedHosts: ['kuma.test'],
+    lookupFn: async () => [{ address: '192.168.10.5', family: 4 }],
+  });
+  const base = await listen(server);
+  try {
+    const blocked = await fetch(`${base}/api/kuma/api/status-page/homelab`);
+    assert.equal(blocked.status, 403);
+    assert.match((await blocked.json()).error, /KUMA_ALLOW_PRIVATE=true/);
+  } finally {
+    await close(server);
+    env.cleanup();
+  }
+
+  // KUMA_ALLOW_PRIVATE is only an IP-range opt-in, not a way to disable hostname
+  // allowlisting. A topology-supplied arbitrary host must still be rejected.
+  const env2 = makeTempEnv();
+  const { server: s2, topologyFile } = createApp({
+    distDir: env2.distDir,
+    dataDir: env2.dataDir,
+    allowUnauthenticatedAdmin: true,
+    kumaAllowPrivate: true,
+    lookupFn: async () => {
+      throw new Error('DNS should not be queried for a non-allowlisted host');
+    },
+  });
+  const base2 = await listen(s2);
+  try {
+    const topology = JSON.parse(fs.readFileSync(topologyFile, 'utf8'));
+    topology.statusConfig.kumaBaseUrl = 'http://untrusted.example';
+    fs.writeFileSync(topologyFile, JSON.stringify(topology));
+    const blocked = await fetch(`${base2}/api/kuma/api/status-page/homelab`);
+    assert.equal(blocked.status, 403);
+    assert.match((await blocked.json()).error, /KUMA_BASE_URL or KUMA_ALLOWED_HOSTS/);
   } finally {
     await close(s2);
     env2.cleanup();
