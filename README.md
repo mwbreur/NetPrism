@@ -58,7 +58,7 @@ git clone https://github.com/mwbreur/homelab-topology-3d.git
 cd homelab-topology-3d
 
 # Generate a strong admin password and store it in the ignored local .env file
-printf 'ADMIN_PASSWORD=%s\\n' "$(openssl rand -hex 32)" > .env
+printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
 
 docker compose up -d
 ```
@@ -79,7 +79,6 @@ docker compose --profile nginx up -d
 | `PORT` | `8080` | HTTP listen port |
 | `DATA_DIR` | `/data` | Persistent directory storing `topology.json` |
 | `ADMIN_PASSWORD` | *(empty; admin locked)* | Set a strong secret in `.env` to enable authenticated edits and LAN scans. Never use a shared/default password. |
-| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Explicit opt-in to allow unauthenticated edits/scans on a private, trusted LAN |
 | `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Explicit opt-in to unauthenticated admin on a trusted LAN only; not recommended. |
 | `KUMA_BASE_URL` | *(empty)* | Server-side trusted Uptime Kuma origin; its hostname is allowlisted automatically. |
 | `KUMA_ALLOWED_HOSTS` | *(empty)* | Comma-separated allowlist of trusted Kuma hostnames |
