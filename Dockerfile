@@ -14,6 +14,7 @@ ENV PORT=8080
 ENV DATA_DIR=/data
 COPY package.json ./
 COPY server ./server
+COPY src/schema.js ./src/schema.js
 COPY --from=builder /app/dist ./dist
 VOLUME ["/data"]
 EXPOSE 8080

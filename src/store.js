@@ -1,4 +1,5 @@
 import { DEFAULT_TOPOLOGY } from './config.js';
+import { validateTopology } from './schema.js';
 
 const STORAGE_KEY = 'homelab-topology-3d:v1';
 const TOKEN_KEY = 'homelab-topology-3d:token';
@@ -8,15 +9,11 @@ function clone(v) {
 }
 
 export function normalizeTopology(raw) {
-  const base = clone(DEFAULT_TOPOLOGY);
-  const src = raw && typeof raw === 'object' ? raw : {};
-  return {
-    meta: { ...base.meta, ...(src.meta || {}) },
-    virtualNodes: Array.isArray(src.virtualNodes) ? src.virtualNodes : base.virtualNodes,
-    groups: Array.isArray(src.groups) ? src.groups : base.groups,
-    services: Array.isArray(src.services) ? src.services : base.services,
-    statusConfig: { ...base.statusConfig, ...(src.statusConfig || {}) },
-  };
+  const res = validateTopology(raw);
+  if (!res.ok) {
+    throw new Error(`Invalid topology: ${res.errors.slice(0, 3).join('; ')}`);
+  }
+  return res.topology;
 }
 
 export function slugify(str, fallback = 'node') {
@@ -109,6 +106,9 @@ export class TopologyStore {
   }
 
   logout() {
+    if (this.mode === 'server' && this.token) {
+      fetch('/api/logout', { method: 'POST', headers: this._headers() }).catch(() => {});
+    }
     this.token = '';
     sessionStorage.removeItem(TOKEN_KEY);
     if (this.info.authRequired) this.info.authenticated = false;
@@ -116,7 +116,6 @@ export class TopologyStore {
 
   async save(topology) {
     const clean = normalizeTopology(topology);
-    this.topology = clean;
     if (this.mode === 'server') {
       const res = await fetch('/api/topology', {
         method: 'PUT',
@@ -127,10 +126,15 @@ export class TopologyStore {
         this.info.authenticated = false;
         throw new Error('Admin authentication required');
       }
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.errors?.join('; ') || errData.error || `Save failed (${res.status})`);
+      }
+      this.topology = clean;
       return clean;
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    this.topology = clean;
     return clean;
   }
 

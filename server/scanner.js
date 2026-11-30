@@ -40,15 +40,39 @@ export function parsePrivateCidr(cidr) {
   return ips;
 }
 
-export function detectDefaultSubnet() {
-  const ifaces = os.networkInterfaces();
-  for (const list of Object.values(ifaces)) {
+/** Converts a contiguous IPv4 netmask (e.g. 255.255.254.0) to its prefix length, or null if invalid. */
+export function netmaskToPrefix(netmask) {
+  const m = ipToInt(String(netmask || ''));
+  if (m === null) return null;
+  if (m === 0) return 0;
+  // A valid netmask has all 1-bits on the left and all 0-bits on the right: (~m & (~m + 1)) === 0
+  const inv = (~m) >>> 0;
+  if ((inv & (inv + 1)) !== 0) return null;
+  let prefix = 0;
+  let bits = m;
+  while ((bits & 0x80000000) !== 0) {
+    prefix++;
+    bits = (bits << 1) >>> 0;
+  }
+  return prefix;
+}
+
+export function detectDefaultSubnet(ifaces = os.networkInterfaces()) {
+  for (const list of Object.values(ifaces || {})) {
     for (const info of list || []) {
       if (info.family === 'IPv4' && !info.internal) {
-        const n = ipToInt(info.address);
-        if (n !== null && isPrivateIp(n)) {
-          const parts = info.address.split('.');
-          return `${parts[0]}.${parts[1]}.${parts[2]}.0/24`;
+        const addr = ipToInt(info.address);
+        if (addr === null || !isPrivateIp(addr)) continue;
+        const rawPrefix = netmaskToPrefix(info.netmask);
+        if (rawPrefix === null || rawPrefix < 8 || rawPrefix > 30) continue;
+        // Clamp broader private nets (e.g. /16) to /24 so default scan stays fast & safe,
+        // while preserving exact /22../30 LAN masks (/22, /23, /24, /25, etc.)
+        const prefix = rawPrefix < 22 ? 24 : rawPrefix;
+        const mask = (~((1 << (32 - prefix)) - 1)) >>> 0;
+        const network = (addr & mask) >>> 0;
+        const broadcast = (network | (~mask >>> 0)) >>> 0;
+        if (isPrivateIp(network) && isPrivateIp(broadcast)) {
+          return `${intToIp(network)}/${prefix}`;
         }
       }
     }

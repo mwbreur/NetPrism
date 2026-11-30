@@ -74,8 +74,13 @@ docker compose --profile nginx up -d
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
 | `DATA_DIR` | `/data` | Persistent directory storing `topology.json` |
-| `ADMIN_PASSWORD` | *(empty)* | Set a password to lock editing & LAN scanning behind a login prompt |
-| `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (e.g. `192.168.1.0/24`) |
+| `ADMIN_PASSWORD` | *(required for writes)* | **Fail-closed by default:** writes and LAN scans are disabled until `ADMIN_PASSWORD` is set |
+| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Explicit opt-in to allow unauthenticated edits/scans on a private, trusted LAN |
+| `KUMA_BASE_URL` | *(empty)* | Server-side trusted Uptime Kuma origin for `/api/kuma/*` (prevents SSRF) |
+| `KUMA_ALLOWED_HOSTS` | *(empty)* | Comma-separated allowlist of trusted Kuma hostnames |
+| `KUMA_ALLOW_PRIVATE` | `false` | Allow private RFC1918 targets when proxying to an internal Kuma instance |
+| `KUMA_CA_CERT` | *(empty)* | Path to a PEM CA certificate for self-signed internal Kuma TLS (TLS verification stays enabled) |
+| `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (auto-detected from the interface's actual netmask) |
 | `DISABLE_SCANNER` | `false` | Set to `true` to disable `/api/scan` completely |
 
 > **Tip:** On Linux hosts, uncomment `network_mode: host` in `docker-compose.yml` if your container needs direct LAN access for scanning.

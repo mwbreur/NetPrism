@@ -1,27 +1,16 @@
 import http from 'node:http';
 import https from 'node:https';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { scanSubnet, detectDefaultSubnet } from './scanner.js';
+import { validateTopology } from '../src/schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const DIST_DIR = process.env.DIST_DIR || path.join(ROOT, 'dist');
-const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
-const TOPOLOGY_FILE = path.join(DATA_DIR, 'topology.json');
-const STARTER_FILE = fs.existsSync(path.join(DIST_DIR, 'topology.json'))
-  ? path.join(DIST_DIR, 'topology.json')
-  : path.join(ROOT, 'public', 'topology.json');
-
-const PORT = Number(process.env.PORT || 8080);
-const HOST = process.env.HOST || '0.0.0.0';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const SCANNER_ENABLED = process.env.DISABLE_SCANNER !== 'true';
-const DEFAULT_SUBNET = process.env.DEFAULT_SUBNET || detectDefaultSubnet();
-
-const tokens = new Set();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -35,166 +24,472 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-function ensureTopologyFile() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (!fs.existsSync(TOPOLOGY_FILE)) {
-    fs.copyFileSync(STARTER_FILE, TOPOLOGY_FILE);
+const KUMA_ALLOWED_PATH = /^\/api\/status-page\/(?:heartbeat\/)?[a-zA-Z0-9_-]+$/;
+
+class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
   }
 }
 
-function readTopology() {
-  ensureTopologyFile();
-  return JSON.parse(fs.readFileSync(TOPOLOGY_FILE, 'utf8'));
+export function isPathInside(baseDir, candidatePath) {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel !== '' ? rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) : true;
 }
 
-function writeTopology(data) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${TOPOLOGY_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, TOPOLOGY_FILE);
+export function isBlockedIp(ip, { allowPrivate = false } = {}) {
+  const v = net.isIP(ip);
+  if (v === 4) {
+    const parts = ip.split('.').map(Number);
+    const [a, b] = parts;
+    // Always block loopback, unspecified, link-local / cloud metadata, CGNAT, multicast
+    if (a === 0 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    // RFC1918 private ranges
+    if (!allowPrivate && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) {
+      return true;
+    }
+    return false;
+  }
+  if (v === 6) {
+    const lower = ip.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    if (lower.startsWith('fe80:') || lower.startsWith('ff')) return true;
+    if (lower.startsWith('::ffff:')) {
+      return isBlockedIp(lower.slice(7), { allowPrivate });
+    }
+    if (!allowPrivate && (lower.startsWith('fc') || lower.startsWith('fd'))) return true;
+    return false;
+  }
+  return true;
 }
 
-function isAuthed(req) {
-  if (!ADMIN_PASSWORD) return true;
-  const tok = req.headers['x-admin-token'];
-  return typeof tok === 'string' && tokens.has(tok);
-}
+export function createApp(options = {}) {
+  const distDir = path.resolve(options.distDir || process.env.DIST_DIR || path.join(ROOT, 'dist'));
+  const dataDir = path.resolve(options.dataDir || process.env.DATA_DIR || path.join(ROOT, 'data'));
+  const topologyFile = path.join(dataDir, 'topology.json');
+  const starterFile =
+    options.starterFile ||
+    (fs.existsSync(path.join(distDir, 'topology.json'))
+      ? path.join(distDir, 'topology.json')
+      : path.join(ROOT, 'public', 'topology.json'));
 
-function sendJson(res, status, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
-}
+  const adminPassword = options.adminPassword ?? (process.env.ADMIN_PASSWORD || '');
+  const allowUnauthAdmin =
+    options.allowUnauthenticatedAdmin ?? process.env.ALLOW_UNAUTHENTICATED_ADMIN === 'true';
+  const scannerEnabled = options.scannerEnabled ?? process.env.DISABLE_SCANNER !== 'true';
+  const defaultSubnet = options.defaultSubnet || process.env.DEFAULT_SUBNET || detectDefaultSubnet();
+  const maxBodyBytes = options.maxBodyBytes ?? 2 * 1024 * 1024;
+  const bodyTimeoutMs = options.bodyTimeoutMs ?? 15000;
+  const tokenTtlMs = options.tokenTtlMs ?? 12 * 60 * 60 * 1000;
+  const authRateLimit = options.authRateLimit ?? { maxAttempts: 10, windowMs: 60 * 1000 };
 
-function readBody(req, limit = 2 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > limit) reject(new Error('Request body too large'));
+  const kumaBaseUrlEnv = (options.kumaBaseUrl ?? process.env.KUMA_BASE_URL ?? '').trim().replace(/\/$/, '');
+  const kumaAllowedHosts = new Set(
+    String(options.kumaAllowedHosts ?? process.env.KUMA_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (kumaBaseUrlEnv) {
+    try {
+      kumaAllowedHosts.add(new URL(kumaBaseUrlEnv).hostname.toLowerCase());
+    } catch {
+      /* ignore invalid env URL; will fail closed on proxy call */
+    }
+  }
+  const kumaAllowPrivate = options.kumaAllowPrivate ?? process.env.KUMA_ALLOW_PRIVATE === 'true';
+  const kumaCaCertPath = options.kumaCaCert ?? process.env.KUMA_CA_CERT ?? '';
+  const kumaCa = kumaCaCertPath && fs.existsSync(kumaCaCertPath) ? fs.readFileSync(kumaCaCertPath) : undefined;
+  const lookupFn = options.lookupFn || ((host) => dns.lookup(host, { all: true }));
+  const scanFn = options.scanFn || scanSubnet;
+
+  const tokens = new Map(); // token -> expiresAt
+  const authAttempts = new Map(); // ip -> { count, resetAt }
+
+  function ensureTopologyFile() {
+    fs.mkdirSync(dataDir, { recursive: true });
+    if (!fs.existsSync(topologyFile)) {
+      fs.copyFileSync(starterFile, topologyFile);
+    }
+  }
+
+  function readTopology() {
+    ensureTopologyFile();
+    return JSON.parse(fs.readFileSync(topologyFile, 'utf8'));
+  }
+
+  function writeTopology(data) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const tmp = `${topologyFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, topologyFile);
+  }
+
+  function pruneTokens() {
+    const now = Date.now();
+    for (const [tok, exp] of tokens) {
+      if (exp <= now) tokens.delete(tok);
+    }
+  }
+
+  function checkAdminAccess(req) {
+    if (!adminPassword) {
+      if (allowUnauthAdmin) return { allowed: true };
+      return {
+        allowed: false,
+        status: 403,
+        error: 'Admin writes and scans are disabled until ADMIN_PASSWORD is set (or set ALLOW_UNAUTHENTICATED_ADMIN=true for trusted LANs).',
+      };
+    }
+    pruneTokens();
+    const tok = req.headers['x-admin-token'];
+    if (typeof tok === 'string' && tokens.has(tok)) return { allowed: true };
+    return { allowed: false, status: 401, error: 'Admin authentication required' };
+  }
+
+  function checkAuthRateLimit(ip) {
+    const now = Date.now();
+    const rec = authAttempts.get(ip);
+    if (!rec || rec.resetAt <= now) {
+      authAttempts.set(ip, { count: 1, resetAt: now + authRateLimit.windowMs });
+      return { ok: true };
+    }
+    rec.count++;
+    if (rec.count > authRateLimit.maxAttempts) {
+      return { ok: false, retryAfter: Math.ceil((rec.resetAt - now) / 1000) };
+    }
+    return { ok: true };
+  }
+
+  function sendJson(res, status, obj, extraHeaders = {}) {
+    if (res.writableEnded) return;
+    const body = JSON.stringify(obj);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
     });
-    req.on('end', () => resolve(raw));
-    req.on('error', reject);
-  });
-}
-
-function proxyKuma(req, res, subPath) {
-  const topo = readTopology();
-  const base = String(topo.statusConfig?.kumaBaseUrl || '').trim().replace(/\/$/, '');
-  if (!base || !/^https?:\/\//i.test(base)) {
-    sendJson(res, 502, { error: 'kumaBaseUrl is not configured in topology.json' });
-    return;
+    res.end(body);
   }
-  const target = new URL(`${base}${subPath}`);
-  const mod = target.protocol === 'https:' ? https : http;
-  const up = mod.request(
-    target,
-    { method: 'GET', timeout: 6000, rejectUnauthorized: false, headers: { Accept: 'application/json' } },
-    (upRes) => {
+
+  function readBody(req, limit = maxBodyBytes) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let total = 0;
+      let settled = false;
+
+      const finishErr = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        req.removeListener('data', onData);
+        req.removeListener('end', onEnd);
+        req.removeListener('error', onError);
+        // Stop retaining data immediately and stop reading oversized streams
+        req.pause();
+        reject(err);
+      };
+
+      const onData = (chunk) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.length;
+        if (total > limit) {
+          chunks.length = 0;
+          finishErr(new HttpError(413, 'Request body too large'));
+          return;
+        }
+        chunks.push(buf);
+      };
+
+      const onEnd = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Buffer.concat(chunks).toString('utf8'));
+      };
+
+      const onError = (err) => finishErr(err);
+
+      const timer = setTimeout(() => {
+        finishErr(new HttpError(408, 'Request body receive timeout'));
+      }, bodyTimeoutMs);
+
+      req.on('data', onData);
+      req.on('end', onEnd);
+      req.on('error', onError);
+    });
+  }
+
+  async function validateKumaTarget(baseStr, subPath) {
+    if (!KUMA_ALLOWED_PATH.test(subPath)) {
+      throw new HttpError(400, 'Disallowed Uptime Kuma API path');
+    }
+    if (!baseStr) {
+      throw new HttpError(502, 'Uptime Kuma URL is not configured');
+    }
+    let target;
+    try {
+      target = new URL(`${baseStr}${subPath}`);
+    } catch {
+      throw new HttpError(400, 'Invalid Uptime Kuma URL');
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      throw new HttpError(400, 'Uptime Kuma URL must use http or https');
+    }
+    const hostname = target.hostname.toLowerCase();
+    const explicitlyAllowed = kumaAllowedHosts.has(hostname);
+
+    if (!explicitlyAllowed) {
+      if (kumaAllowedHosts.size > 0) {
+        throw new HttpError(403, `Host "${hostname}" is not in KUMA_ALLOWED_HOSTS`);
+      }
+      if (!kumaAllowPrivate) {
+        throw new HttpError(
+          403,
+          'Uptime Kuma proxy target must be allowlisted via KUMA_BASE_URL or KUMA_ALLOWED_HOSTS'
+        );
+      }
+    }
+
+    // Resolve and check every IP (guards against DNS rebinding / metadata SSRF)
+    let records;
+    if (net.isIP(hostname)) {
+      records = [{ address: hostname }];
+    } else {
+      try {
+        records = await lookupFn(hostname);
+      } catch {
+        throw new HttpError(502, `Failed to resolve host "${hostname}"`);
+      }
+    }
+    if (!records || !records.length) {
+      throw new HttpError(502, `No DNS records for "${hostname}"`);
+    }
+    for (const r of records) {
+      if (!explicitlyAllowed && isBlockedIp(r.address, { allowPrivate: kumaAllowPrivate })) {
+        throw new HttpError(403, `Resolved address "${r.address}" is blocked by SSRF policy`);
+      }
+      // Even when explicitly allowlisted, always block cloud metadata (169.254.x.x)
+      if (r.address.startsWith('169.254.')) {
+        throw new HttpError(403, 'Link-local metadata addresses are blocked');
+      }
+    }
+    return target;
+  }
+
+  async function proxyKuma(req, res, subPath) {
+    const topo = readTopology();
+    const base = kumaBaseUrlEnv || String(topo.statusConfig?.kumaBaseUrl || '').trim().replace(/\/$/, '');
+    const target = await validateKumaTarget(base, subPath);
+    const mod = target.protocol === 'https:' ? https : http;
+    const reqOpts = {
+      method: 'GET',
+      timeout: 6000,
+      headers: { Accept: 'application/json' },
+      ...(target.protocol === 'https:' ? { rejectUnauthorized: true, ...(kumaCa ? { ca: kumaCa } : {}) } : {}),
+    };
+    const up = mod.request(target, reqOpts, (upRes) => {
+      // Never follow redirects automatically; reject redirects to prevent SSRF pivot
+      if (upRes.statusCode >= 300 && upRes.statusCode < 400) {
+        upRes.resume();
+        sendJson(res, 502, { error: 'Upstream Uptime Kuma redirect rejected' });
+        return;
+      }
       res.writeHead(upRes.statusCode || 502, {
         'Content-Type': upRes.headers['content-type'] || 'application/json',
         'Cache-Control': 'no-store',
       });
       upRes.pipe(res);
+    });
+    up.on('timeout', () => {
+      up.destroy();
+      if (!res.headersSent) sendJson(res, 504, { error: 'Uptime Kuma timed out' });
+    });
+    up.on('error', (err) => {
+      if (!res.headersSent) sendJson(res, 502, { error: err.message });
+    });
+    up.end();
+  }
+
+  function serveStatic(req, res, pathname) {
+    if (pathname.includes('\0')) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
     }
-  );
-  up.on('timeout', () => {
-    up.destroy();
-    if (!res.headersSent) sendJson(res, 504, { error: 'Uptime Kuma timed out' });
+    if (!fs.existsSync(distDir)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const realDist = fs.realpathSync(distDir);
+    const rel = pathname === '/' ? '/index.html' : pathname;
+    const candidate = path.resolve(realDist, `.${rel}`);
+    if (!isPathInside(realDist, candidate)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    let file = candidate;
+    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
+      file = path.join(file, 'index.html');
+    }
+    if (!fs.existsSync(file)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const realFile = fs.realpathSync(file);
+    if (!isPathInside(realDist, realFile)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    const ext = path.extname(realFile).toLowerCase();
+    const mime = MIME[ext];
+    if (!mime) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Cache-Control': ext === '.html' || ext === '.json' ? 'no-cache' : 'public, max-age=31536000, immutable',
+    });
+    fs.createReadStream(realFile).pipe(res);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      let pathname;
+      try {
+        pathname = decodeURIComponent(url.pathname);
+      } catch {
+        throw new HttpError(400, 'Malformed URL encoding');
+      }
+
+      if (pathname === '/api/info' && req.method === 'GET') {
+        const access = checkAdminAccess(req);
+        return sendJson(res, 200, {
+          version: '2.1.0',
+          scanner: scannerEnabled,
+          authRequired: Boolean(adminPassword) || !allowUnauthAdmin,
+          authConfigured: Boolean(adminPassword),
+          unauthenticatedAdmin: !adminPassword && allowUnauthAdmin,
+          authenticated: access.allowed,
+          defaultSubnet,
+        });
+      }
+
+      if (pathname === '/api/auth' && req.method === 'POST') {
+        if (!adminPassword) {
+          throw new HttpError(403, 'ADMIN_PASSWORD is not configured on the server');
+        }
+        const clientIp = req.socket?.remoteAddress || 'unknown';
+        const rl = checkAuthRateLimit(clientIp);
+        if (!rl.ok) {
+          return sendJson(res, 429, { error: 'Too many login attempts. Try again later.' }, { 'Retry-After': String(rl.retryAfter) });
+        }
+        const raw = await readBody(req, 16 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const a = Buffer.from(String(parsed.password || ''));
+        const b = Buffer.from(adminPassword);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          return sendJson(res, 401, { error: 'Invalid password' });
+        }
+        const token = crypto.randomBytes(24).toString('hex');
+        tokens.set(token, Date.now() + tokenTtlMs);
+        return sendJson(res, 200, { token, expiresInMs: tokenTtlMs });
+      }
+
+      if (pathname === '/api/logout' && req.method === 'POST') {
+        const tok = req.headers['x-admin-token'];
+        if (typeof tok === 'string') tokens.delete(tok);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/topology' && req.method === 'GET') {
+        return sendJson(res, 200, readTopology());
+      }
+
+      if (pathname === '/api/topology' && req.method === 'PUT') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const check = validateTopology(parsed);
+        if (!check.ok) {
+          return sendJson(res, 400, { error: 'Invalid topology schema', errors: check.errors });
+        }
+        writeTopology(check.topology);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/scan' && req.method === 'POST') {
+        if (!scannerEnabled) return sendJson(res, 403, { error: 'Scanner disabled via DISABLE_SCANNER=true' });
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req, 16 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const result = await scanFn(parsed.subnet || defaultSubnet);
+        return sendJson(res, 200, result);
+      }
+
+      if (pathname.startsWith('/api/kuma/') && req.method === 'GET') {
+        return await proxyKuma(req, res, pathname.slice('/api/kuma'.length));
+      }
+
+      serveStatic(req, res, pathname);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        const headers = err.status === 413 ? { Connection: 'close' } : {};
+        sendJson(res, err.status, { error: err.message, ...err.extra }, headers);
+        if (err.status === 413) req.destroy();
+        return;
+      }
+      if (!res.headersSent) sendJson(res, 500, { error: err.message || 'Internal server error' });
+    }
   });
-  up.on('error', (err) => {
-    if (!res.headersSent) sendJson(res, 502, { error: err.message });
-  });
-  up.end();
+
+  ensureTopologyFile();
+  return { server, topologyFile, readTopology };
 }
 
-function serveStatic(req, res, pathname) {
-  const rel = pathname === '/' ? '/index.html' : pathname;
-  const full = path.resolve(DIST_DIR, `.${rel}`);
-  if (!full.startsWith(DIST_DIR)) {
-    res.writeHead(403);
-    res.end('Forbidden');
-    return;
-  }
-  let file = full;
-  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
-  if (!fs.existsSync(file)) {
-    res.writeHead(404);
-    res.end('Not found');
-    return;
-  }
-  const ext = path.extname(file).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': ext === '.html' || ext === '.json' ? 'no-cache' : 'public, max-age=31536000, immutable',
+// Start directly when executed as main entry point
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const PORT = Number(process.env.PORT || 8080);
+  const HOST = process.env.HOST || '0.0.0.0';
+  const { server, topologyFile } = createApp();
+  server.listen(PORT, HOST, () => {
+    const authMode = process.env.ADMIN_PASSWORD
+      ? 'enabled (ADMIN_PASSWORD)'
+      : process.env.ALLOW_UNAUTHENTICATED_ADMIN === 'true'
+        ? 'UNAUTHENTICATED (ALLOW_UNAUTHENTICATED_ADMIN=true)'
+        : 'read-only / fail-closed (set ADMIN_PASSWORD to unlock writes & scanner)';
+    console.log(`[homelab-topology-3d] Listening on http://${HOST}:${PORT}`);
+    console.log(`[homelab-topology-3d] Topology file: ${topologyFile}`);
+    console.log(`[homelab-topology-3d] Admin auth: ${authMode}`);
   });
-  fs.createReadStream(file).pipe(res);
 }
-
-const server = http.createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = decodeURIComponent(url.pathname);
-
-    if (pathname === '/api/info' && req.method === 'GET') {
-      return sendJson(res, 200, {
-        version: '2.0.0',
-        scanner: SCANNER_ENABLED,
-        authRequired: Boolean(ADMIN_PASSWORD),
-        authenticated: isAuthed(req),
-        defaultSubnet: DEFAULT_SUBNET,
-      });
-    }
-
-    if (pathname === '/api/auth' && req.method === 'POST') {
-      const { password } = JSON.parse((await readBody(req)) || '{}');
-      const a = Buffer.from(String(password || ''));
-      const b = Buffer.from(ADMIN_PASSWORD);
-      if (ADMIN_PASSWORD && (a.length !== b.length || !crypto.timingSafeEqual(a, b))) {
-        return sendJson(res, 401, { error: 'Invalid password' });
-      }
-      const token = crypto.randomBytes(24).toString('hex');
-      tokens.add(token);
-      return sendJson(res, 200, { token });
-    }
-
-    if (pathname === '/api/topology' && req.method === 'GET') {
-      return sendJson(res, 200, readTopology());
-    }
-
-    if (pathname === '/api/topology' && req.method === 'PUT') {
-      if (!isAuthed(req)) return sendJson(res, 401, { error: 'Unauthorized' });
-      const data = JSON.parse(await readBody(req));
-      if (!data || !Array.isArray(data.groups) || !Array.isArray(data.services)) {
-        return sendJson(res, 400, { error: 'Invalid topology payload' });
-      }
-      writeTopology(data);
-      return sendJson(res, 200, { ok: true });
-    }
-
-    if (pathname === '/api/scan' && req.method === 'POST') {
-      if (!SCANNER_ENABLED) return sendJson(res, 403, { error: 'Scanner disabled via DISABLE_SCANNER=true' });
-      if (!isAuthed(req)) return sendJson(res, 401, { error: 'Unauthorized' });
-      const { subnet } = JSON.parse((await readBody(req)) || '{}');
-      const result = await scanSubnet(subnet || DEFAULT_SUBNET);
-      return sendJson(res, 200, result);
-    }
-
-    if (pathname.startsWith('/api/kuma/') && req.method === 'GET') {
-      return proxyKuma(req, res, pathname.slice('/api/kuma'.length) + url.search);
-    }
-
-    serveStatic(req, res, pathname);
-  } catch (err) {
-    if (!res.headersSent) sendJson(res, 500, { error: err.message || 'Internal server error' });
-  }
-});
-
-ensureTopologyFile();
-server.listen(PORT, HOST, () => {
-  console.log(`[homelab-topology-3d] Listening on http://${HOST}:${PORT}`);
-  console.log(`[homelab-topology-3d] Topology file: ${TOPOLOGY_FILE}`);
-  console.log(`[homelab-topology-3d] LAN Scanner: ${SCANNER_ENABLED ? `enabled (default ${DEFAULT_SUBNET})` : 'disabled'}`);
-  console.log(`[homelab-topology-3d] Admin lock: ${ADMIN_PASSWORD ? 'enabled' : 'disabled (set ADMIN_PASSWORD to enable)'}`);
-});

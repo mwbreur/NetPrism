@@ -122,6 +122,17 @@ export class AdminEditor {
 
   /* -------------------------------------------------------------- Auth -- */
   _renderAuth(body) {
+    if (this.store.info.authConfigured === false) {
+      body.innerHTML = `
+        <div class="adm-callout">
+          <div class="dc-blocked-badge">// Read-Only Mode (Fail-Closed)</div>
+          <h3>Admin Password Not Configured</h3>
+          <p>For security, Docker deployments disable topology writes and LAN scanning until <code>ADMIN_PASSWORD</code> is set in <code>docker-compose.yml</code>.</p>
+          <pre class="adm-code">environment:\n  - ADMIN_PASSWORD=choose-a-strong-password</pre>
+          <p>On a private, trusted LAN you can alternatively opt in with <code>ALLOW_UNAUTHENTICATED_ADMIN=true</code>.</p>
+        </div>`;
+      return;
+    }
     body.innerHTML = `
       <form class="adm-auth" id="adm-login">
         <div class="dc-blocked-badge">// Admin Lock Enabled</div>
