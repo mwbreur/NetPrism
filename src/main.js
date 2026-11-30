@@ -406,7 +406,6 @@ async function main() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    if (admin.isOpen) return;
 
     nav.update(dt);
 

@@ -427,7 +427,7 @@ kbd {
 .adm-form { display: flex; flex-direction: column; gap: 12px; }
 .adm-form-head { display: flex; align-items: center; justify-content: space-between; }
 .adm-form h3 { font-family: 'Orbitron', monospace; font-size: 13px; letter-spacing: 0.08em; color: var(--cyan-bright); text-transform: uppercase; }
-.adm-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-dim); }
+.adm-form label, .adm-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-dim); }
 .adm-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .adm-xyz { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .adm-input {

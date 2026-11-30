@@ -284,9 +284,9 @@ export class AdminEditor {
 
         <div class="adm-grid2">
           <label>Name<input class="adm-input" name="name" required value="${esc(existing?.name || '')}" placeholder="e.g. Proxmox VE"></label>
-          <label>Role
+          <div class="adm-field"><span class="adm-lbl">Role</span>
             ${customSelect('role', NODE_ROLES.map((r) => ({ value: r.id, label: r.label })), role)}
-          </label>
+          </div>
         </div>
 
         <div class="adm-grid2">
@@ -295,12 +295,12 @@ export class AdminEditor {
         </div>
 
         <div class="adm-grid2">
-          <label>Host Hub / Zone
+          <div class="adm-field"><span class="adm-lbl">Host Hub / Zone</span>
             ${customSelect('group', topo.groups.map((g) => ({ value: g.id, label: `${g.name} (${g.kind})` })), defaultGroup)}
-          </label>
-          <label>Parent Uplink (traffic cable)
+          </div>
+          <div class="adm-field"><span class="adm-lbl">Parent Uplink (traffic cable)</span>
             ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], defaultParent)}
-          </label>
+          </div>
         </div>
 
         <label>Description<textarea class="adm-input" name="description" rows="2" placeholder="Short description shown on the 3D panel">${esc(existing?.description || '')}</textarea></label>
@@ -453,10 +453,10 @@ export class AdminEditor {
           <label>IP / Label<input class="adm-input" name="ip" value="${esc(g?.ip || '')}" placeholder="192.168.1.50"></label>
         </div>
         <div class="adm-grid2">
-          <label>Zone Kind
+          <div class="adm-field"><span class="adm-lbl">Zone Kind</span>
             ${customSelect('kind', GROUP_KINDS.map((k) => ({ value: k.id, label: k.label })), g?.kind || 'zone')}
-          </label>
-          <label>Glow Color
+          </div>
+          <div class="adm-field"><span class="adm-lbl">Glow Color</span>
             <div class="adm-colors">
               <input class="adm-input" name="color" id="color-input" value="${esc(g?.color || '#22d3ee')}" placeholder="#22d3ee">
               <div class="adm-swatches">
@@ -465,13 +465,13 @@ export class AdminEditor {
                 ).join('')}
               </div>
             </div>
-          </label>
+          </div>
         </div>
         <div class="adm-grid2">
           <label>Hub Rack Title<input class="adm-input" name="hubLabel" value="${esc(g?.hubLabel || '')}" placeholder="e.g. Proxmox VE · VMs"></label>
-          <label>Parent Uplink (Switch / Router)
+          <div class="adm-field"><span class="adm-lbl">Parent Uplink (Switch / Router)</span>
             ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], g?.parentNode || '')}
-          </label>
+          </div>
         </div>
         <div class="adm-grid2">
           <label>Floor Position X<input class="adm-input" name="cx" type="number" step="1" value="${esc(g?.center?.[0] ?? 0)}"></label>
@@ -698,7 +698,7 @@ export class AdminEditor {
 
         <h3>Uptime Kuma Health Integration</h3>
         <div class="adm-grid2">
-          <label>Status Mode
+          <div class="adm-field"><span class="adm-lbl">Status Mode</span>
             ${customSelect(
               'mode',
               [
@@ -708,7 +708,7 @@ export class AdminEditor {
               ],
               sc.mode
             )}
-          </label>
+          </div>
           <label>Status Page Slug<input class="adm-input" name="statusPageSlug" value="${esc(sc.statusPageSlug)}" placeholder="homelab"></label>
         </div>
         <label>Uptime Kuma Base URL ${this.store.mode === 'server' ? '<small>(auto-proxied via Docker backend — zero CORS!)</small>' : ''}
