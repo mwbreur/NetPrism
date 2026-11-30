@@ -59,3 +59,12 @@ test('detectDefaultSubnet respects /22, /23, /24, /25 and skips loopback/public 
     '192.168.1.0/24'
   );
 });
+
+test('detectDefaultSubnet accepts numeric IPv4 family values', () => {
+  assert.equal(
+    detectDefaultSubnet({
+      eth0: [{ family: 4, internal: false, address: '10.20.30.42', netmask: '255.255.254.0' }],
+    }),
+    '10.20.30.0/23'
+  );
+});
