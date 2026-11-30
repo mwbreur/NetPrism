@@ -44,23 +44,27 @@ export class TopologyStore {
   }
 
   async init() {
-    // 1. Probe self-hosted backend
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 1800);
-      const res = await fetch('/api/info', { signal: ctrl.signal, headers: this._headers() });
-      clearTimeout(t);
-      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-        this.info = await res.json();
-        this.mode = 'server';
-        const tr = await fetch('/api/topology', { headers: this._headers() });
-        if (tr.ok) {
-          this.topology = normalizeTopology(await tr.json());
-          return this.topology;
+    // 1. Probe self-hosted backend (skip on known static-only hosts to keep console clean)
+    const host = typeof location !== 'undefined' ? location.hostname : '';
+    const isKnownStatic = /(?:^|\.)(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(host);
+    if (!isKnownStatic) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 1800);
+        const res = await fetch('/api/info', { signal: ctrl.signal, headers: this._headers() });
+        clearTimeout(t);
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          this.info = await res.json();
+          this.mode = 'server';
+          const tr = await fetch('/api/topology', { headers: this._headers() });
+          if (tr.ok) {
+            this.topology = normalizeTopology(await tr.json());
+            return this.topology;
+          }
         }
+      } catch {
+        this.mode = 'static';
       }
-    } catch {
-      this.mode = 'static';
     }
 
     // 2. Static mode: prefer localStorage edits, else fetch public/topology.json

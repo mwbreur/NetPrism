@@ -14,9 +14,15 @@ export class TopBar {
     this.onService = onService;
     this.onGroup = onGroup;
     this.chips = new Map();
+    this.groupEls = new Map();
+    this.serviceToGroup = new Map();
+    this.expandedGroup = null;
     this.nav = root.querySelector('#hud-nav');
     this.setGroups(groups);
-    root.querySelector('#btn-overview').addEventListener('click', onOverview);
+    root.querySelector('#btn-overview').addEventListener('click', () => {
+      this.setExpandedGroup(null);
+      onOverview();
+    });
     this.modeBtn = root.querySelector('#btn-mode');
     this.modeBtn.addEventListener('click', onToggleMode);
     root.querySelector('#btn-admin')?.addEventListener('click', onOpenAdmin);
@@ -36,34 +42,69 @@ export class TopBar {
     this.countEl = root.querySelector('#hud-counts');
   }
 
+  setExpandedGroup(groupId) {
+    this.expandedGroup = groupId || null;
+    for (const [gid, el] of this.groupEls) {
+      el.classList.toggle('is-expanded', gid === this.expandedGroup);
+      el.querySelector('.nav-group-btn')?.setAttribute('aria-expanded', String(gid === this.expandedGroup));
+    }
+    if (this.expandedGroup) {
+      this.groupEls.get(this.expandedGroup)?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }
+
   setGroups(groups) {
     this.chips.clear();
-    this.nav.innerHTML = groups
-      .filter((g) => g.services.length)
+    this.groupEls.clear();
+    this.serviceToGroup.clear();
+    this.groupsData = groups.filter((g) => g.services.length);
+    this.nav.innerHTML = this.groupsData
       .map(
         (g) => `
-        <div class="nav-group" style="--gc:${g.color}">
-          <button class="nav-group-btn" data-group="${esc(g.id)}" type="button" title="Fly to ${esc(g.name)}">
+        <div class="nav-group" data-group-wrap="${esc(g.id)}" style="--gc:${g.color}">
+          <button class="nav-group-btn" data-group="${esc(g.id)}" type="button" aria-expanded="false" title="Expand &amp; fly to ${esc(g.name)}">
+            <i class="g-dot"></i>
             ${esc(g.name)} <span class="pill-count">${g.services.length}</span>
+            <span class="g-chev">▸</span>
           </button>
-          ${g.services
-            .map(
-              (s) => `
-            <button class="nav-chip" data-service="${esc(s.id)}" type="button" title="${esc(s.name)} — ${esc(s.ip)}">
-              <i class="dot"></i>
-              ${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="" loading="lazy">` : ''}
-              <span>${esc(s.name)}</span>
-            </button>`
-            )
-            .join('')}
+          <div class="nav-group-chips">
+            ${g.services
+              .map(
+                (s) => `
+              <button class="nav-chip" data-service="${esc(s.id)}" type="button" title="${esc(s.name)} — ${esc(s.ip)}">
+                <i class="dot"></i>
+                ${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="" loading="lazy">` : ''}
+                <span>${esc(s.name)}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
         </div>`
       )
       .join('');
+    this.nav.querySelectorAll('[data-group-wrap]').forEach((wrap) => {
+      this.groupEls.set(wrap.dataset.groupWrap, wrap);
+    });
+    for (const g of this.groupsData) {
+      for (const s of g.services) this.serviceToGroup.set(s.id, g.id);
+    }
     this.nav.querySelectorAll('[data-service]').forEach((b) => {
       this.chips.set(b.dataset.service, b);
       b.addEventListener('click', () => this.onService(b.dataset.service));
     });
-    this.nav.querySelectorAll('[data-group]').forEach((b) => b.addEventListener('click', () => this.onGroup(b.dataset.group)));
+    this.nav.querySelectorAll('[data-group]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const gid = b.dataset.group;
+        if (this.expandedGroup === gid) {
+          this.setExpandedGroup(null);
+        } else {
+          this.setExpandedGroup(gid);
+          this.onGroup(gid);
+        }
+      })
+    );
+    if (this.expandedGroup && !this.groupEls.has(this.expandedGroup)) this.expandedGroup = null;
+    if (this.expandedGroup) this.setExpandedGroup(this.expandedGroup);
   }
 
   setMode(mode) {
@@ -72,6 +113,9 @@ export class TopBar {
   }
 
   setActive(id) {
+    if (id && this.serviceToGroup.has(id)) {
+      this.setExpandedGroup(this.serviceToGroup.get(id));
+    }
     for (const [sid, el] of this.chips) el.classList.toggle('is-active', sid === id);
     if (id) this.chips.get(id)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   }
@@ -81,6 +125,14 @@ export class TopBar {
       const st = statusService.get(id)?.state || 'unknown';
       el.dataset.state = st;
       el.style.setProperty('--dot', STATE_COLORS[st]);
+    }
+    for (const g of this.groupsData || []) {
+      const wrap = this.groupEls.get(g.id);
+      if (!wrap) continue;
+      const states = g.services.map((s) => statusService.get(s.id)?.state || 'unknown');
+      const worst = states.includes('down') ? 'down' : states.includes('degraded') ? 'degraded' : states.includes('up') ? 'up' : 'unknown';
+      wrap.dataset.state = worst;
+      wrap.style.setProperty('--gdot', STATE_COLORS[worst]);
     }
     const src = statusService.source;
     const label =
