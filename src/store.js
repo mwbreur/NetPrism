@@ -165,6 +165,33 @@ export class TopologyStore {
     return data;
   }
 
+  async discoverDocker(hostIp) {
+    if (this.mode !== 'server') throw new Error('Docker discovery requires Docker / self-hosted backend mode.');
+    const res = await fetch('/api/discover/docker', {
+      method: 'POST',
+      headers: this._headers(),
+      body: JSON.stringify({ hostIp }),
+    });
+    if (res.status === 401) {
+      this.info.authenticated = false;
+      throw new Error('Admin authentication required');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Docker discovery failed (${res.status})`);
+    return data;
+  }
+
+  async fetchTelemetry() {
+    if (this.mode !== 'server') return null;
+    try {
+      const res = await fetch('/api/telemetry', { headers: this._headers() });
+      if (res.ok) return await res.json();
+    } catch {
+      /* ignore transient telemetry error */
+    }
+    return null;
+  }
+
   exportFile(topology = this.topology) {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

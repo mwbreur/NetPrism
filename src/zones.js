@@ -205,6 +205,93 @@ function makeLabelTexture(title, sub, color) {
   return tex;
 }
 
+function drawHubTelemetry(ctx, title, ip, color, telemetry) {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Title + IP
+  const maxW = w - 64;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  let titleSize = 46;
+  while (titleSize > 22) {
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.font = `700 ${titleSize}px Orbitron, monospace`;
+    if (ctx.measureText(title.toUpperCase()).width <= maxW) break;
+    titleSize -= 2;
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 18;
+  ctx.fillText(title.toUpperCase(), w / 2, 48, maxW);
+  ctx.shadowBlur = 0;
+
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+  ctx.font = '600 28px Rajdhani, sans-serif';
+  ctx.fillStyle = color;
+  ctx.fillText(ip.toUpperCase(), w / 2, 98, maxW);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  if (!telemetry) return;
+
+  // Compact cyber telemetry strip: CPU | RAM | TEMP
+  const barColor = (pct) => (pct >= 85 ? THEME.red : pct >= 65 ? THEME.amber : THEME.emerald);
+  const metrics = [
+    { label: 'CPU', val: telemetry.cpu ?? 0, text: `${telemetry.cpu ?? 0}%` },
+    { label: 'RAM', val: telemetry.ram ?? 0, text: `${telemetry.ram ?? 0}%` },
+    ...(telemetry.tempC != null ? [{ label: 'TEMP', val: Math.min(100, telemetry.tempC), text: `${telemetry.tempC}°C` }] : []),
+  ];
+
+  const pad = 44;
+  const gap = 28;
+  const colW = (w - pad * 2 - gap * (metrics.length - 1)) / metrics.length;
+  const topY = 148;
+
+  metrics.forEach((m, i) => {
+    const x = pad + i * (colW + gap);
+    const col = barColor(m.val);
+    ctx.textAlign = 'left';
+    ctx.font = '700 24px Orbitron, monospace';
+    ctx.fillStyle = THEME.textDim;
+    ctx.fillText(m.label, x, topY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = col;
+    ctx.fillText(m.text, x + colW, topY);
+
+    // track
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+    ctx.fillRect(x, topY + 20, colW, 14);
+    // fill
+    ctx.fillStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 10;
+    ctx.fillRect(x, topY + 20, Math.max(4, (colW * Math.min(100, Math.max(0, m.val))) / 100), 14);
+    ctx.shadowBlur = 0;
+  });
+}
+
+function createHubLabel(title, ip, color, width = 5.4) {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 220;
+  const ctx = c.getContext('2d');
+  drawHubTelemetry(ctx, title, ip, color, null);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * (220 / 1024)), mat);
+  mesh.renderOrder = 1;
+  return {
+    mesh,
+    setTelemetry(telemetry) {
+      drawHubTelemetry(ctx, title, ip, color, telemetry);
+      tex.needsUpdate = true;
+    },
+  };
+}
+
 export function createLabel(title, sub, color, width = 7) {
   const mat = new THREE.MeshBasicMaterial({
     map: makeLabelTexture(title, sub, color),
@@ -360,11 +447,11 @@ export class ZoneManager {
           rack.group.position.set(cx, 0, cz);
           this.root.add(rack.group);
           this.updaters.push(rack.update);
-          if (g.hubLabel) {
-            const hl = createLabel(g.hubLabel, g.ip, g.color, 5.4);
-            hl.position.set(cx, HUB_HEIGHT + 0.65, cz);
-            hl.userData.billboard = true;
-            this.root.add(hl);
+          if (g.hubLabel || g.name) {
+            const hl = createHubLabel(g.hubLabel || g.name, g.ip || '', g.color, 5.4);
+            hl.mesh.position.set(cx, HUB_HEIGHT + 0.72, cz);
+            hl.mesh.userData.billboard = true;
+            this.root.add(hl.mesh);
             zone.hubLabel = hl;
           }
         }
@@ -440,6 +527,12 @@ export class ZoneManager {
   setAlert(groupId, level) {
     const z = this.zones.find((zz) => zz.group.id === groupId);
     if (z) z.alertTarget = level;
+  }
+
+  /** Updates live CPU / RAM / Temp gauges on a host zone's 3D hub billboard. */
+  setTelemetry(groupId, telemetry) {
+    const z = this.zones.find((zz) => zz.group.id === groupId);
+    if (z?.hubLabel?.setTelemetry) z.hubLabel.setTelemetry(telemetry);
   }
 
   update(dt, t, camera) {

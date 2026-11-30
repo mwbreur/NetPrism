@@ -7,6 +7,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { scanSubnet, detectDefaultSubnet } from './scanner.js';
+import { isDockerAvailable, discoverDocker, DEFAULT_DOCKER_SOCKET } from './docker.js';
+import { collectHostTelemetry } from './telemetry.js';
 import { validateTopology } from '../src/schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -121,6 +123,15 @@ export function createApp(options = {}) {
   const kumaCa = kumaCaCertPath && fs.existsSync(kumaCaCertPath) ? fs.readFileSync(kumaCaCertPath) : undefined;
   const lookupFn = options.lookupFn || ((host) => dns.lookup(host, { all: true }));
   const scanFn = options.scanFn || scanSubnet;
+  const dockerSocket = options.dockerSocket || DEFAULT_DOCKER_SOCKET;
+  const dockerDiscoverFn = options.dockerDiscoverFn || discoverDocker;
+  const localTelemetryGroup = options.localTelemetryGroup ?? (process.env.LOCAL_TELEMETRY_GROUP || '');
+  const telemetryAllowedHosts = new Set(
+    String(options.telemetryAllowedHosts ?? process.env.TELEMETRY_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
 
   const tokens = new Map(); // token -> expiresAt
   const authAttempts = new Map(); // ip -> { count, resetAt }
@@ -409,8 +420,10 @@ export function createApp(options = {}) {
       if (pathname === '/api/info' && req.method === 'GET') {
         const access = checkAdminAccess(req);
         return sendJson(res, 200, {
-          version: '2.1.0',
+          version: '2.2.0',
           scanner: scannerEnabled,
+          docker: isDockerAvailable(dockerSocket),
+          telemetry: true,
           authRequired: Boolean(adminPassword) || !allowUnauthAdmin,
           authConfigured: Boolean(adminPassword),
           unauthenticatedAdmin: !adminPassword && allowUnauthAdmin,
@@ -486,6 +499,44 @@ export function createApp(options = {}) {
         }
         const result = await scanFn(parsed.subnet || defaultSubnet);
         return sendJson(res, 200, result);
+      }
+
+      if (pathname === '/api/discover/docker' && req.method === 'POST') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req, 16 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const hostIp = String(parsed.hostIp || '127.0.0.1').trim() || '127.0.0.1';
+        const result = await dockerDiscoverFn({ socketPath: dockerSocket, hostIp });
+        return sendJson(res, 200, result);
+      }
+
+      if (pathname === '/api/telemetry' && req.method === 'GET') {
+        const topo = readTopology();
+        const validateTelemetryUrl = async (rawUrl) => {
+          const target = new URL(rawUrl);
+          if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('bad protocol');
+          const host = target.hostname.toLowerCase();
+          if (!telemetryAllowedHosts.has(host)) throw new Error('not allowlisted');
+          const records = net.isIP(host) ? [{ address: host }] : await lookupFn(host);
+          if (!records?.length) throw new Error('unresolved');
+          for (const r of records) {
+            if (r.address.startsWith('169.254.') || r.address.toLowerCase().startsWith('fe80:')) {
+              throw new Error('metadata blocked');
+            }
+          }
+          return { target, address: records[0].address };
+        };
+        const data = await collectHostTelemetry(topo, {
+          localGroupId: localTelemetryGroup,
+          validateUrl: validateTelemetryUrl,
+        });
+        return sendJson(res, 200, data);
       }
 
       if (pathname.startsWith('/api/kuma/') && req.method === 'GET') {

@@ -104,6 +104,9 @@ export function validateTopology(raw) {
       if (g.showHub !== undefined && typeof g.showHub !== 'boolean') {
         errors.push(`groups[${i}].showHub: must be a boolean`);
       }
+      if (g.telemetryUrl !== undefined && g.telemetryUrl !== '' && g.telemetryUrl !== 'local' && !isSafeUrl(g.telemetryUrl)) {
+        errors.push(`groups[${i}].telemetryUrl: must be "local" or a valid http(s) URL`);
+      }
       const clean = {
         id: g.id,
         name: g.name,
@@ -115,6 +118,7 @@ export function validateTopology(raw) {
       if (g.radius !== undefined) clean.radius = g.radius;
       if (typeof g.parentNode === 'string' && g.parentNode) clean.parentNode = g.parentNode;
       if (typeof g.hubLabel === 'string' && g.hubLabel) clean.hubLabel = g.hubLabel;
+      if (typeof g.telemetryUrl === 'string' && g.telemetryUrl) clean.telemetryUrl = g.telemetryUrl;
       if (g.showHub === false) clean.showHub = false;
       groups.push(clean);
     });

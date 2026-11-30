@@ -11,6 +11,7 @@ import { Navigator } from './camera.js';
 import { DetailView } from './lod.js';
 import { TopBar, Radar, toast } from './hud.js';
 import { AdminEditor } from './editor.js';
+import { QuickPalette } from './palette.js';
 
 const HOME = { position: new THREE.Vector3(0, 27, 50), target: new THREE.Vector3(0, 3, 9) };
 
@@ -113,6 +114,45 @@ async function main() {
       toast(toasts, `<i style="background:var(--${kind})"></i><b>Admin</b><span>${msg}</span>`, kind),
   });
 
+  const palette = new QuickPalette(document.getElementById('palette-root'), {
+    onService: (id) => focusService(id),
+    onGroup: (id) => flyToGroup(id),
+    onAction: (act) => {
+      if (act === 'overview') overview();
+      else if (act === 'fly') nav.toggleMode();
+      else if (act === 'admin') admin.open();
+    },
+  });
+  document.getElementById('btn-palette')?.addEventListener('click', () => palette.toggle());
+
+  let telemetryTimer = null;
+  function startTelemetry(topology) {
+    if (telemetryTimer) clearInterval(telemetryTimer);
+    const seed = (str) => {
+      let h = 0;
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+      return h % 100;
+    };
+    const tick = async () => {
+      const live = await store.fetchTelemetry();
+      for (const g of topology.groups || []) {
+        if (g.kind !== 'zone' || g.showHub === false) continue;
+        const real = live?.hosts?.[g.id];
+        if (real) {
+          zones.setTelemetry(g.id, real);
+        } else {
+          const base = seed(g.id);
+          const cpu = Math.min(92, Math.max(8, Math.round(18 + (base % 35) + (Math.random() - 0.5) * 14)));
+          const ram = Math.min(94, Math.max(20, Math.round(36 + (base % 32) + (Math.random() - 0.5) * 6)));
+          const tempC = Math.round(38 + (cpu * 0.28) + (Math.random() - 0.5) * 3);
+          zones.setTelemetry(g.id, { cpu, ram, tempC, source: 'sim' });
+        }
+      }
+    };
+    tick();
+    telemetryTimer = setInterval(tick, 5000);
+  }
+
   /* -------------------------------------------- live topology builder -- */
   function clearSceneTopology() {
     exitFocus(false);
@@ -192,6 +232,8 @@ async function main() {
     topbar.setGroups(layout.groups);
     radar.setLayout(layout);
     radar.statusOf = (id) => statusService.get(id);
+    palette.setTopology(topology);
+    startTelemetry(topology);
 
     let firstStatus = true;
     statusService.onChange((svc) => {
@@ -328,10 +370,19 @@ async function main() {
   });
 
   window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      palette.toggle();
+      return;
+    }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (e.key === 'Escape') {
-      if (admin.isOpen) admin.close();
+      if (palette.isOpen) palette.close();
+      else if (admin.isOpen) admin.close();
       else if (focused) exitFocus(true);
+    } else if (e.key === '/') {
+      e.preventDefault();
+      palette.open();
     } else if (e.key === 'g' || e.key === 'G') {
       admin.toggle();
     } else if (e.key === 'f' || e.key === 'F') {

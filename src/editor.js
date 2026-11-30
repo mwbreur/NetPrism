@@ -444,6 +444,9 @@ export class AdminEditor {
           <label>Floor Position X<input class="adm-input" name="cx" type="number" step="1" value="${esc(g?.center?.[0] ?? 0)}"></label>
           <label>Floor Position Z<input class="adm-input" name="cz" type="number" step="1" value="${esc(g?.center?.[2] ?? 26)}"></label>
         </div>
+        <label>Live Telemetry Source (<code>local</code> or Glances <code>/api/4/quicklook</code> URL — blank = simulated)
+          <input class="adm-input" name="telemetryUrl" value="${esc(g?.telemetryUrl || '')}" placeholder="local">
+        </label>
         <div class="adm-checks">
           <label class="adm-check"><input type="checkbox" name="showHub" ${g?.showHub !== false ? 'checked' : ''}> Show 3D server rack hub in center of zone</label>
         </div>
@@ -481,6 +484,7 @@ export class AdminEditor {
         color: fd.get('color') || '#22d3ee',
         parentNode: fd.get('parentNode') || undefined,
         ...(String(fd.get('hubLabel') || '').trim() ? { hubLabel: String(fd.get('hubLabel')).trim() } : {}),
+        ...(String(fd.get('telemetryUrl') || '').trim() ? { telemetryUrl: String(fd.get('telemetryUrl')).trim() } : {}),
         ...(fd.get('showHub') ? {} : { showHub: false }),
         ...(g?.radius ? { radius: g.radius } : {}),
       };
@@ -513,6 +517,11 @@ export class AdminEditor {
       <form class="adm-scan-bar" id="scan-form">
         <input class="adm-input" name="subnet" value="${esc(defaultSubnet)}" placeholder="192.168.1.0/24" required>
         <button class="btn-primary" type="submit" ${this.scanning ? 'disabled' : ''}>${this.scanning ? 'Scanning…' : 'Scan LAN'}</button>
+        ${
+          this.store.info.docker
+            ? `<button class="dc-btn" type="button" id="btn-scan-docker" ${this.scanning ? 'disabled' : ''} title="Discover running containers via /var/run/docker.sock">🐳 Docker</button>`
+            : ''
+        }
       </form>
       ${
         this.scanning
@@ -559,6 +568,22 @@ export class AdminEditor {
       try {
         this.scanResults = await this.store.scanNetwork(subnet);
         this.onNotify?.(`Scan complete: ${this.scanResults.discovered.length} services detected`, 'ok');
+      } catch (err) {
+        this.onNotify?.(err.message, 'danger');
+      } finally {
+        this.scanning = false;
+        this.render();
+      }
+    });
+
+    body.querySelector('#btn-scan-docker')?.addEventListener('click', async () => {
+      this.scanning = true;
+      this.render();
+      try {
+        const hostIp = defaultSubnet.split('/')[0].replace(/\.0$/, '.1');
+        const res = await this.store.discoverDocker(hostIp);
+        this.scanResults = { ...res, hostsUp: 1 };
+        this.onNotify?.(`Docker discovery: ${res.discovered.length} containers found`, 'ok');
       } catch (err) {
         this.onNotify?.(err.message, 'danger');
       } finally {

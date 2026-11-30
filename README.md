@@ -4,11 +4,15 @@
 
 **An interactive, dark-mode cyber/glassmorphic 3D Network Topology & Service Dashboard for your Homelab.**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-22d3ee?style=flat-square&logo=githubpages&logoColor=white)](https://mwbreur.github.io/homelab-topology-3d/)
+[![GHCR](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-34d399?style=flat-square&logo=docker&logoColor=white)](https://github.com/mwbreur/homelab-topology-3d/pkgs/container/homelab-topology-3d)
+[![CI](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml)
 [![Three.js](https://img.shields.io/badge/Three.js-0.170-22d3ee?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
-[![Vite](https://img.shields.io/badge/Vite-6-646cff?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-34d399?style=flat-square&logo=docker&logoColor=white)](Dockerfile)
-[![Node.js](https://img.shields.io/badge/Backend-Zero--Dep%20Node.js-34d399?style=flat-square&logo=nodedotjs&logoColor=white)](server/index.js)
 [![License: MIT](https://img.shields.io/badge/License-MIT-fbbf24?style=flat-square)](LICENSE)
+
+<br />
+
+**[🚀 Try the Live Interactive 3D Demo →](https://mwbreur.github.io/homelab-topology-3d/)**
 
 <br />
 
@@ -45,13 +49,27 @@
 - **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page (with automatic **Simulated** fallback mode and interactive outage simulation).
 - **Performance & LOD Panels:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in, and unload cleanly on exit.
 - **Dual Camera Navigation & 2D Radar:** Switch between **Orbit** and **Free-Fly** (`WASD` / arrows + `Q`/`E` + `Shift` boost), jump to any node from the top HUD bar, and navigate using the top-down **2D Radar Minimap** with live FOV cone.
-- **Optional LAN Auto-Scanner (Docker Mode):** Scans private RFC1918 subnets (`10.x`, `172.16–31.x`, `192.168.x`) across 18 common homelab ports and auto-fingerprints **24+ services** (pfSense, OPNsense, UniFi, Juniper, Proxmox, TrueNAS, Synology, AdGuard Home, Pi-hole, Portainer, Nginx Proxy Manager, Home Assistant, Uptime Kuma, Nextcloud, OpenCloud, Mattermost, Jellyfin, Plex, Grafana, Vaultwarden, Gitea, Ollama, Traefik, Cockpit).
+- **Live Host Telemetry Gauges:** Real-time **CPU, RAM, and Temperature** bars rendered right onto 3D host hubs (via local Linux/Docker metrics or Glances API, with smooth simulation in static demo mode).
+- **Quick-Jump Command Palette (`Ctrl+K` / `/`):** Fuzzy-search any service, host hub, IP, or camera action and fly straight to it.
+- **Optional LAN & Docker Auto-Discovery (Docker Mode):** Scans private RFC1918 subnets across 18 common homelab ports *or* reads `/var/run/docker.sock:ro` directly to auto-identify **24+ services** with 1-click import.
 
 ---
 
 ## 🚀 Deployment Modes (One Repository)
 
-### Option 1: Self-Hosted Docker (Recommended — Persistent Storage + LAN Scanner + Zero-CORS Kuma Proxy)
+### Option 1: Self-Hosted Docker (Pre-built Multi-Arch `amd64` + `arm64` Image)
+
+Pull the pre-built image directly from GitHub Container Registry (no build needed):
+
+```bash
+docker run -d --name homelab-topology-3d \
+  -p 8080:8080 \
+  -v ./data:/data \
+  -e ADMIN_PASSWORD="$(openssl rand -hex 32)" \
+  ghcr.io/mwbreur/homelab-topology-3d:latest
+```
+
+Or use `docker-compose.yml` (supports optional Docker socket discovery and `--profile nginx`):
 
 ```bash
 git clone https://github.com/mwbreur/homelab-topology-3d.git

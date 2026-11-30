@@ -1,5 +1,6 @@
 services:
   homelab-topology:
+    image: ghcr.io/mwbreur/homelab-topology-3d:latest
     build: .
     container_name: homelab-topology-3d
     restart: unless-stopped
@@ -7,11 +8,16 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+      # Optional: mount Docker socket read-only to enable 1-click Docker container auto-discovery
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
       - PORT=8080
       - DATA_DIR=/data
       # REQUIRED to enable Admin Panel edits & LAN scanning (fail-closed by default):
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      # Optional: bind local host CPU/RAM/Temp telemetry to a hub group id (e.g. docker-host)
+      # - LOCAL_TELEMETRY_GROUP=docker-host
+      # - TELEMETRY_ALLOWED_HOSTS=192.168.1.10,192.168.1.20
       # Trusted LAN only — explicit opt-in if you want unauthenticated admin:
       # - ALLOW_UNAUTHENTICATED_ADMIN=true
       # Uptime Kuma proxy allowlist (prevents SSRF):
