@@ -85,4 +85,11 @@ export function anchorPoint(node, other) {
   return p;
 }
 
+/** Snaps a floor coordinate to the 2-unit grid, or leaves it continuously unsnapped when `free` (Alt) is held. */
+export function snapCoord(value, free = false, step = 2) {
+  if (!Number.isFinite(value)) return 0;
+  if (free) return Math.round(value * 100) / 100;
+  return Math.round(value / step) * step;
+}
+
 export { HUB_HEIGHT };

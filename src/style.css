@@ -393,7 +393,7 @@ kbd {
   display: flex; align-items: center; gap: 12px;
   padding: 16px 20px; border-bottom: 1px solid rgba(34, 211, 238, 0.16);
 }
-.adm-head > div { flex: 1; min-width: 0; }
+.adm-head > div:first-child { flex: 1; min-width: 0; }
 .adm-kicker { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--cyan); }
 .adm-head h2 { font-family: 'Orbitron', monospace; font-size: 18px; color: #fff; letter-spacing: 0.05em; }
 .adm-mode-badge {
@@ -401,6 +401,9 @@ kbd {
   border: 1px solid rgba(34, 211, 238, 0.35); color: var(--cyan-bright); background: rgba(34, 211, 238, 0.1);
 }
 .adm-mode-badge[data-mode='server'] { color: var(--emerald); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.12); }
+.adm-head-acts { display: flex; align-items: center; gap: 6px; }
+.adm-hist-btn { padding: 5px 9px; font-size: 13px; line-height: 1; }
+.adm-hist-btn:disabled { opacity: 0.32; cursor: not-allowed; }
 
 .adm-tabs {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
@@ -431,6 +434,12 @@ kbd {
   font-family: 'Orbitron', monospace; font-size: 14px; color: var(--cyan-bright);
 }
 .adm-row-icon img { width: 22px; height: 22px; object-fit: contain; }
+.adm-row-icon.is-fallback {
+  background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.55); color: #fbbf24;
+}
+.adm-icon-input-row { display: flex; align-items: center; gap: 8px; }
+.adm-icon-input-row .adm-input { flex: 1; min-width: 0; }
+.adm-icon-status { font-size: 12px; color: #fbbf24; letter-spacing: 0.03em; }
 .adm-swatch { width: 16px; height: 36px; border-radius: 6px; flex-shrink: 0; box-shadow: 0 0 12px currentColor; }
 .adm-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .adm-row-main b { font-family: 'Orbitron', monospace; font-size: 12.5px; color: #fff; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

@@ -19,14 +19,20 @@ export const STATE_LABEL = {
 
 const iconCache = new Map();
 export function loadIcon(url) {
-  if (!url) return Promise.resolve(null);
+  if (!url) return Promise.resolve({ img: null, failed: false });
   if (iconCache.has(url)) return iconCache.get(url);
   const p = new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous'; // keeps canvases untainted (fails cleanly without CORS)
     img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve({ img, failed: false });
+      } else {
+        resolve({ img: null, failed: true });
+      }
+    };
+    img.onerror = () => resolve({ img: null, failed: true });
     img.src = url;
   });
   iconCache.set(url, p);
@@ -154,10 +160,18 @@ export class ServicePanel {
     this.status = { state: 'unknown', latency: null, history: [] };
     this.haloColor = new THREE.Color(STATE_COLORS.unknown);
     this.icon = null;
-    loadIcon(service.iconUrl).then((img) => {
-      this.icon = img;
-      this.draw();
-    });
+    this.iconFailed = false;
+    loadIcon(service.iconUrl)
+      .then(({ img, failed }) => {
+        this.icon = img;
+        this.iconFailed = failed;
+        this.draw();
+      })
+      .catch(() => {
+        this.icon = null;
+        this.iconFailed = true;
+        this.draw();
+      });
     this.draw();
   }
 
@@ -291,18 +305,35 @@ export class ServicePanel {
       ctx.shadowColor = 'rgba(0,0,0,0.5)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
+      let drew = false;
       try {
         ctx.drawImage(this.icon, ix + (is - dw) / 2, iy + (is - dh) / 2, dw, dh);
+        drew = true;
       } catch {
-        /* ignore broken image */
+        this.icon = null;
+        this.iconFailed = true;
       }
       ctx.restore();
+      if (!drew) {
+        ctx.fillStyle = THEME.cyanBright;
+        ctx.font = '700 58px Orbitron, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText((s.name || '?').slice(0, 1).toUpperCase(), ix + is / 2, iy + is / 2 + 2);
+      }
     } else {
-      ctx.fillStyle = THEME.cyanBright;
+      ctx.fillStyle = this.iconFailed ? THEME.amber : THEME.cyanBright;
       ctx.font = '700 58px Orbitron, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(s.name.slice(0, 1).toUpperCase(), ix + is / 2, iy + is / 2 + 2);
+      ctx.fillText((s.name || '?').slice(0, 1).toUpperCase(), ix + is / 2, iy + is / 2 + 2);
+      if (this.iconFailed) {
+        // subtle amber indicator dot in corner when custom icon URL failed/lacked CORS
+        ctx.beginPath();
+        ctx.arc(ix + is - 16, iy + 16, 7, 0, Math.PI * 2);
+        ctx.fillStyle = THEME.amber;
+        ctx.fill();
+      }
     }
 
     // ── kicker + name

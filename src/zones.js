@@ -230,7 +230,8 @@ function drawHubTelemetry(ctx, title, ip, color, telemetry) {
   if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
   ctx.font = '600 28px Rajdhani, sans-serif';
   ctx.fillStyle = color;
-  ctx.fillText(ip.toUpperCase(), w / 2, 98, maxW);
+  const srcTag = telemetry ? (telemetry.source === 'sim' ? ' · SIM' : ' · LIVE') : '';
+  ctx.fillText(`${ip}${srcTag}`.toUpperCase(), w / 2, 98, maxW);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
   if (!telemetry) return;

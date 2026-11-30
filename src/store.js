@@ -185,15 +185,11 @@ export class TopologyStore {
     return data;
   }
 
-  async fetchTelemetry() {
+  async fetchTelemetry(signal) {
     if (this.mode !== 'server') return null;
     if (!this.info.publicTelemetry && this.isLocked) return null;
-    try {
-      const res = await fetch('/api/telemetry', { headers: this._headers() });
-      if (res.ok) return await res.json();
-    } catch {
-      /* ignore transient telemetry error */
-    }
+    const res = await fetch('/api/telemetry', { headers: this._headers(), signal });
+    if (res.ok) return await res.json();
     return null;
   }
 

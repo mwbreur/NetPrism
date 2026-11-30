@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import './style.css';
 import { RENDER_CONFIG } from './config.js';
 import { TopologyStore } from './store.js';
-import { computeLayout } from './layout.js';
+import { TopologyHistory } from './history.js';
+import { TelemetryPoller } from './telemetry-poller.js';
+import { computeLayout, snapCoord } from './layout.js';
 import { createEnvironment, ZoneManager, createVirtualNode } from './zones.js';
 import { ServicePanel, STATE_LABEL } from './panels.js';
 import { ConnectionManager } from './connections.js';
@@ -107,9 +109,59 @@ async function main() {
     },
   });
 
+  const history = new TopologyHistory(50);
+  history.reset(initialTopology);
+
+  async function commitHistoryChange(nextTopo, label = 'Updated') {
+    const saved = await store.save(nextTopo);
+    history.push(saved);
+    applyTopology(saved);
+    admin.syncHistory();
+    toast(toasts, 'Topology', label, 'ok');
+    return saved;
+  }
+
+  async function performUndo() {
+    if (store.isLocked || !history.canUndo) return;
+    const prev = history.undo();
+    if (!prev) return;
+    try {
+      const saved = await store.save(prev);
+      applyTopology(saved);
+      admin.syncHistory();
+      if (admin.isOpen) admin.render();
+      toast(toasts, 'Undo', 'Reverted last change', 'info');
+    } catch (err) {
+      toast(toasts, 'Undo failed', err.message, 'danger');
+    }
+  }
+
+  async function performRedo() {
+    if (store.isLocked || !history.canRedo) return;
+    const next = history.redo();
+    if (!next) return;
+    try {
+      const saved = await store.save(next);
+      applyTopology(saved);
+      admin.syncHistory();
+      if (admin.isOpen) admin.render();
+      toast(toasts, 'Redo', 'Reapplied change', 'info');
+    } catch (err) {
+      toast(toasts, 'Redo failed', err.message, 'danger');
+    }
+  }
+
   const admin = new AdminEditor(document.getElementById('admin-root'), {
     store,
-    onApply: (topo) => applyTopology(topo),
+    history,
+    onApply: (topo, { resetHistory = false } = {}) => {
+      if (resetHistory) history.reset(topo);
+      else history.push(topo);
+      applyTopology(topo);
+      admin.syncHistory();
+    },
+    onUndo: () => performUndo(),
+    onRedo: () => performRedo(),
     onNotify: (msg, kind = 'info') => toast(toasts, 'Admin', msg, kind),
     onStartMove: () => setMoveMode(true),
   });
@@ -125,32 +177,35 @@ async function main() {
   });
   document.getElementById('btn-palette')?.addEventListener('click', () => palette.toggle());
 
-  let telemetryTimer = null;
+  let telemetryPoller = null;
   function startTelemetry(topology) {
-    if (telemetryTimer) clearInterval(telemetryTimer);
+    if (telemetryPoller) telemetryPoller.stop();
     const seed = (str) => {
       let h = 0;
       for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
       return h % 100;
     };
-    const tick = async () => {
-      const live = await store.fetchTelemetry();
-      for (const g of topology.groups || []) {
-        if (g.kind !== 'zone' || g.showHub === false) continue;
-        const real = live?.hosts?.[g.id];
-        if (real) {
-          zones.setTelemetry(g.id, real);
-        } else {
-          const base = seed(g.id);
-          const cpu = Math.min(92, Math.max(8, Math.round(18 + (base % 35) + (Math.random() - 0.5) * 14)));
-          const ram = Math.min(94, Math.max(20, Math.round(36 + (base % 32) + (Math.random() - 0.5) * 6)));
-          const tempC = Math.round(38 + (cpu * 0.28) + (Math.random() - 0.5) * 3);
-          zones.setTelemetry(g.id, { cpu, ram, tempC, source: 'sim' });
+    telemetryPoller = new TelemetryPoller({
+      intervalMs: 5000,
+      timeoutMs: 4000,
+      fetcher: (signal) => store.fetchTelemetry(signal),
+      onResult: (live) => {
+        for (const g of topology.groups || []) {
+          if (g.kind !== 'zone' || g.showHub === false) continue;
+          const real = live?.hosts?.[g.id];
+          if (real) {
+            zones.setTelemetry(g.id, real);
+          } else {
+            const base = seed(g.id);
+            const cpu = Math.min(92, Math.max(8, Math.round(18 + (base % 35) + (Math.random() - 0.5) * 14)));
+            const ram = Math.min(94, Math.max(20, Math.round(36 + (base % 32) + (Math.random() - 0.5) * 6)));
+            const tempC = Math.round(38 + cpu * 0.28 + (Math.random() - 0.5) * 3);
+            zones.setTelemetry(g.id, { cpu, ram, tempC, source: 'sim' });
+          }
         }
-      }
-    };
-    tick();
-    telemetryTimer = setInterval(tick, 5000);
+      },
+    });
+    telemetryPoller.start();
   }
 
   /* -------------------------------------------- live topology builder -- */
@@ -369,6 +424,7 @@ async function main() {
       return;
     }
     moveMode = Boolean(on);
+    document.body.classList.toggle('is-move-mode', moveMode);
     if (moveMode) exitFocus(false);
     dragging = null;
     snapRing.visible = false;
@@ -382,13 +438,55 @@ async function main() {
     }
   }
 
-  function snapCoord(v, free) {
-    return free ? Math.round(v * 2) / 2 : Math.round(v / 2) * 2;
-  }
-
   function rayFloor() {
     raycaster.setFromCamera(pointer, camera);
     return raycaster.ray.intersectPlane(floorPlane, floorHit) ? floorHit : null;
+  }
+
+  function cancelActiveDrag() {
+    if (!dragging) return;
+    if (dragging.pointerId != null && renderer.domElement.hasPointerCapture?.(dragging.pointerId)) {
+      try {
+        renderer.domElement.releasePointerCapture(dragging.pointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+    dragging = null;
+    snapRing.visible = false;
+    nav.controls.enabled = nav.mode === 'orbit';
+    renderer.domElement.style.cursor = moveMode ? 'grab' : '';
+    if (moveMode) {
+      setBannerText('Admin Layout', 'Drag any Hub or Node on the floor', '2u snap · Alt free · ESC', true);
+    }
+  }
+
+  async function finishActiveDrag() {
+    if (!dragging) return;
+    const d = dragging;
+    cancelActiveDrag();
+    if (d.curX !== d.startX || d.curZ !== d.startZ) {
+      const next = JSON.parse(JSON.stringify(store.topology));
+      if (d.kind === 'group') {
+        const dx = d.curX - d.startX;
+        const dz = d.curZ - d.startZ;
+        const g = next.groups.find((x) => x.id === d.id);
+        if (g) g.center = [d.curX, 0, d.curZ];
+        for (const s of next.services) {
+          if (s.group === d.id && Array.isArray(s.position)) {
+            s.position = [Math.round((s.position[0] + dx) * 100) / 100, s.position[1], Math.round((s.position[2] + dz) * 100) / 100];
+          }
+        }
+      } else {
+        const s = next.services.find((x) => x.id === d.id);
+        if (s) s.position = [d.curX, Math.round(d.y * 100) / 100, d.curZ];
+      }
+      try {
+        await commitHistoryChange(next, `Moved ${d.name} → X ${d.curX}, Z ${d.curZ}`);
+      } catch (err) {
+        toast(toasts, 'Move failed', err.message, 'danger');
+      }
+    }
   }
 
   /* ------------------------------------------------------ pointer input -- */
@@ -486,6 +584,12 @@ async function main() {
             };
             snapRing.scale.setScalar(2.1);
           }
+          dragging.pointerId = e.pointerId;
+          try {
+            renderer.domElement.setPointerCapture(e.pointerId);
+          } catch {
+            /* ignore synthetic events without active pointer */
+          }
           snapRing.position.set(dragging.curX, 0.08, dragging.curZ);
           snapRing.visible = true;
           nav.controls.enabled = false;
@@ -497,41 +601,17 @@ async function main() {
     },
     { capture: true }
   );
-  renderer.domElement.addEventListener('pointerup', async (e) => {
+  window.addEventListener('pointerup', () => {
+    if (dragging) finishActiveDrag();
+  });
+  window.addEventListener('pointercancel', () => cancelActiveDrag());
+  window.addEventListener('blur', () => cancelActiveDrag());
+  renderer.domElement.addEventListener('lostpointercapture', () => {
+    if (dragging) finishActiveDrag();
+  });
+  renderer.domElement.addEventListener('pointerup', (e) => {
     if (dragging) {
-      const d = dragging;
-      dragging = null;
-      snapRing.visible = false;
-      nav.controls.enabled = nav.mode === 'orbit';
-      renderer.domElement.style.cursor = moveMode ? 'grab' : '';
-      if (d.curX !== d.startX || d.curZ !== d.startZ) {
-        const next = JSON.parse(JSON.stringify(store.topology));
-        if (d.kind === 'group') {
-          const dx = d.curX - d.startX;
-          const dz = d.curZ - d.startZ;
-          const g = next.groups.find((x) => x.id === d.id);
-          if (g) g.center = [d.curX, 0, d.curZ];
-          // Shift any manually positioned services inside this zone along with it
-          for (const s of next.services) {
-            if (s.group === d.id && Array.isArray(s.position)) {
-              s.position = [Math.round((s.position[0] + dx) * 10) / 10, s.position[1], Math.round((s.position[2] + dz) * 10) / 10];
-            }
-          }
-        } else {
-          const s = next.services.find((x) => x.id === d.id);
-          if (s) s.position = [d.curX, Math.round(d.y * 10) / 10, d.curZ];
-        }
-        try {
-          const saved = await store.save(next);
-          applyTopology(saved);
-          toast(toasts, 'Moved', `${d.name} → X ${d.curX}, Z ${d.curZ}`, 'ok');
-        } catch (err) {
-          toast(toasts, 'Move failed', err.message, 'danger');
-        }
-      }
-      if (moveMode) {
-        setBannerText('Admin Layout', 'Drag any Hub or Node on the floor', '2u snap · Alt free · ESC', true);
-      }
+      finishActiveDrag();
       return;
     }
     if (!downInfo || e.button !== 0) return;
@@ -552,6 +632,16 @@ async function main() {
       return;
     }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      performUndo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+      e.preventDefault();
+      performRedo();
+      return;
+    }
     if (e.key === 'Escape') {
       if (palette.isOpen) palette.close();
       else if (admin.isOpen) admin.close();

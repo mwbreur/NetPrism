@@ -44,14 +44,14 @@
 ## ✨ Features
 
 - **Data-Driven 3D Topology:** Visualize your **ISP Modem, Router/Firewall, Switches, Host Hubs (shared glowing hex zones), Standalone LAN Nodes, Access Points, IoT Devices, Security Cameras/NVR, and Self-Hosted Services** in 3D space.
-- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, search **60+ curated 1-per-brand icons** from [thesvg.org](https://thesvg.org/) (plus a custom slug loader for thousands more), customize zone glow colors, and **Import / Export `topology.json`**.
-- **3D Drag-to-Move Layout Mode (`✥ Move 3D` / `M`):** Locked behind Admin auth — grab any host hub or standalone node directly on the 3D floor to reposition it with **2-unit grid snapping** (hold `Alt` for free placement) and automatic cable/radar re-routing.
+- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`, up to 50 steps)**, search **60+ curated 1-per-brand icons** from [thesvg.org](https://thesvg.org/) (plus a custom slug loader with live CORS/error fallback preview), customize zone glow colors, and **Import / Export `topology.json`**.
+- **3D Drag-to-Move Layout Mode (`✥ Move 3D` / `M`):** Locked behind Admin auth — grab any host hub or standalone node directly on the 3D floor to reposition it with **2-unit grid snapping** (hold `Alt` for continuous free placement) and automatic cable/radar re-routing. Each drag records a single Undo entry.
 - **Foldable Top HUD Bar & 2D Radar:** Host groups start cleanly folded with live health indicator dots and expand on click so large 25+ host labs stay compact and readable.
 - **Animated Bi-Directional Traffic Pulses:** Glowing 3D spline cables connecting `WAN → Modem → Router → Switch → Host Hubs → Services` with distinct outbound (emerald) and inbound (cyan) pulses that dynamically shift to amber/red on degradation or outage.
 - **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page (with automatic **Simulated** fallback mode and interactive outage simulation).
 - **Performance & LOD Panels:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in, and unload cleanly on exit.
 - **Dual Camera Navigation & 2D Radar:** Switch between **Orbit** and **Free-Fly** (`WASD` / arrows + `Q`/`E` + `Shift` boost), jump to any node from the top HUD bar, and navigate using the top-down **2D Radar Minimap** with live FOV cone.
-- **Live Host Telemetry Gauges:** Real-time **CPU, RAM, and Temperature** bars rendered right onto 3D host hubs (via local Linux/Docker metrics or Glances API, with smooth simulation in static demo mode).
+- **Live Host Telemetry Gauges:** Real-time **CPU, RAM, and Temperature** bars rendered right onto 3D host hubs with clear **`LIVE`** vs. **`SIM`** indicators (via local Linux/Docker metrics or Glances API, with smooth simulation when live telemetry is not configured).
 - **Quick-Jump Command Palette (`Ctrl+K` / `/`):** Fuzzy-search any service, host hub, IP, or camera action and fly straight to it.
 - **Optional LAN & Docker Auto-Discovery (Docker Mode):** Scans private RFC1918 subnets across 18 common homelab ports *or* reads `/var/run/docker.sock:ro` directly to auto-identify **24+ services** with 1-click import.
 
@@ -106,6 +106,21 @@ docker compose --profile nginx up -d
 | `KUMA_CA_CERT` | *(empty)* | Path to a PEM CA certificate for self-signed internal Kuma TLS (TLS verification stays enabled) |
 | `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (auto-detected from the interface's actual netmask) |
 | `DISABLE_SCANNER` | `false` | Set to `true` to disable `/api/scan` completely |
+| `LOCAL_TELEMETRY_GROUP` | *(empty)* | Hub group ID that should display live local CPU/RAM/temp metrics from the host/container |
+| `TELEMETRY_ALLOWED_HOSTS` | *(empty)* | Comma-separated allowlist of trusted Glances hosts for per-hub `telemetryUrl` polling |
+| `PUBLIC_TELEMETRY` | `false` | Set to `true` only if anonymous dashboard viewers should receive `GET /api/telemetry` |
+
+### 📊 Host Telemetry: Live vs. Simulated vs. Unavailable
+
+Each 3D host hub displays a small **`· LIVE`** or **`· SIM`** indicator next to its IP address so you can always tell whether the CPU/RAM/temperature gauges are real or simulated:
+
+- **Simulated (`· SIM`):** Shown in static/GitHub Pages mode and for any hub in Docker mode that has no live telemetry source configured (or when `/api/telemetry` returns no data for that hub).
+- **Live (`· LIVE`):** Enabled in Docker mode by either setting `LOCAL_TELEMETRY_GROUP=<hub-id>` (reads local Linux `/proc` & thermal sensors) or setting a hub's `telemetryUrl` to `local` or a Glances `/api/4/quicklook` endpoint whose host is listed in `TELEMETRY_ALLOWED_HOSTS`.
+- **Unavailable / Auth-Gated:** `GET /api/telemetry` requires admin authentication by default (`401` when locked). Unlock the Admin Panel or set `PUBLIC_TELEMETRY=true` on a trusted LAN. If a hub still shows `· SIM`, verify the hub ID matches `LOCAL_TELEMETRY_GROUP`, check that the Glances host is in `TELEMETRY_ALLOWED_HOSTS`, and confirm `/api/telemetry` returns data when signed in.
+
+### 🎨 Custom SVG Icons & CORS
+
+3D panels render icons onto a WebGL `CanvasTexture` with `crossOrigin = "anonymous"`. Built-in local `icons/*.svg`, [thesvg.org](https://thesvg.org/), and `dashboard-icons` work out of the box. If you paste an external custom SVG/PNG URL from another host, that server must send `Access-Control-Allow-Origin: *` (or allow your dashboard origin). If an icon fails to load or lacks CORS headers, both the 3D panel and the Admin UI gracefully display an amber fallback monogram instead of a blank tile.
 
 > **Security note on Docker socket discovery:** Mounting `/var/run/docker.sock:ro` only makes the socket *file* read-only — it does **not** restrict Docker Engine API operations and is effectively host-root-equivalent. Docker socket mounting is disabled by default; for production/shared hosts, prefer a restricted read-only Docker socket proxy (e.g. `tecnativa/docker-socket-proxy` with only `CONTAINERS=1` enabled) or use the LAN scanner instead.
 >
@@ -143,7 +158,8 @@ npm run build
 | `O` | Return to Overview |
 | `Ctrl+K` / `/` | Open **Quick-Jump Command Palette** |
 | `G` | Toggle **Admin Topology Editor** |
-| `M` | Toggle **3D Drag Layout Mode** *(admin-gated; `Alt` disables grid snap)* |
+| `Ctrl+Z` / `Ctrl+Y` | **Undo / Redo** topology edits (up to 50 steps; cleared on import/reset) |
+| `M` | Toggle **3D Drag Layout Mode** *(admin-gated; hold `Alt` for continuous free placement)* |
 | `H` | Collapse / expand Controls overlay |
 
 ---
@@ -158,6 +174,13 @@ npm run dev
 
 # Optional: run the zero-dependency Node backend on http://localhost:8080
 npm run build && npm start
+
+# Unit & API tests (node:test)
+npm test
+
+# Browser E2E tests (Playwright + headless Chromium)
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ---

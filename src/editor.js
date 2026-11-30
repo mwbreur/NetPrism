@@ -41,10 +41,13 @@ function parsePos(x, y, z) {
 }
 
 export class AdminEditor {
-  constructor(root, { store, onApply, onNotify, onStartMove }) {
+  constructor(root, { store, history, onApply, onUndo, onRedo, onNotify, onStartMove }) {
     this.root = root;
     this.store = store;
+    this.history = history || null;
     this.onApply = onApply;
+    this.onUndo = onUndo;
+    this.onRedo = onRedo;
     this.onNotify = onNotify;
     this.onStartMove = onStartMove;
     this.tab = 'nodes';
@@ -63,7 +66,11 @@ export class AdminEditor {
             <h2>Topology Editor</h2>
           </div>
           <span class="adm-mode-badge" data-role="mode"></span>
-          <button class="dc-btn dc-close" type="button" data-act="close" title="Close">✕</button>
+          <div class="adm-head-acts">
+            <button class="dc-btn adm-hist-btn" type="button" data-act="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+            <button class="dc-btn adm-hist-btn" type="button" data-act="redo" title="Redo (Ctrl+Y)" disabled>↷</button>
+            <button class="dc-btn dc-close" type="button" data-act="close" title="Close">✕</button>
+          </div>
         </header>
         <nav class="adm-tabs">
           <button type="button" data-tab="nodes">Nodes &amp; Services</button>
@@ -76,6 +83,8 @@ export class AdminEditor {
 
     this.root.querySelector('.adm-backdrop').addEventListener('click', () => this.close());
     this.root.querySelector('[data-act="close"]').addEventListener('click', () => this.close());
+    this.root.querySelector('[data-act="undo"]').addEventListener('click', () => this.onUndo?.());
+    this.root.querySelector('[data-act="redo"]').addEventListener('click', () => this.onRedo?.());
     this.root.querySelectorAll('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab;
@@ -134,10 +143,17 @@ export class AdminEditor {
     else this.open();
   }
 
-  async _commit(nextTopology, msg = 'Topology updated') {
+  syncHistory() {
+    const undoBtn = this.root.querySelector('[data-act="undo"]');
+    const redoBtn = this.root.querySelector('[data-act="redo"]');
+    if (undoBtn) undoBtn.disabled = !this.history?.canUndo || this.store.isLocked;
+    if (redoBtn) redoBtn.disabled = !this.history?.canRedo || this.store.isLocked;
+  }
+
+  async _commit(nextTopology, msg = 'Topology updated', opts = {}) {
     try {
       const saved = await this.store.save(nextTopology);
-      this.onApply(saved);
+      this.onApply(saved, opts);
       this.onNotify?.(msg, 'ok');
       this.render();
     } catch (err) {
@@ -146,11 +162,26 @@ export class AdminEditor {
     }
   }
 
+  _bindIconFallbacks(container) {
+    container.querySelectorAll('.adm-row-icon img').forEach((img) => {
+      const box = img.closest('.adm-row-icon');
+      const fallback = () => {
+        if (!box) return;
+        box.classList.add('is-fallback');
+        box.title = 'Icon failed to load (unreachable URL or missing CORS headers)';
+        box.textContent = (box.dataset.fallback || '?').toUpperCase();
+      };
+      img.addEventListener('error', fallback, { once: true });
+      if (img.complete && img.naturalWidth === 0) fallback();
+    });
+  }
+
   render() {
     const badge = this.root.querySelector('[data-role="mode"]');
     const isServer = this.store.mode === 'server';
     badge.textContent = isServer ? 'Docker API' : 'Static · Local';
     badge.dataset.mode = this.store.mode;
+    this.syncHistory();
 
     this.root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === this.tab));
     const body = this.root.querySelector('[data-role="body"]');
@@ -226,7 +257,7 @@ export class AdminEditor {
             const g = groupsById.get(s.group);
             return `
             <div class="adm-row">
-              <div class="adm-row-icon">${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="">` : esc(s.name[0])}</div>
+              <div class="adm-row-icon" data-fallback="${esc((s.name || '?')[0])}">${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="" crossorigin="anonymous">` : esc((s.name || '?')[0])}</div>
               <div class="adm-row-main">
                 <b>${esc(s.name)} <span class="adm-tag">${esc(s.role || 'service')}</span></b>
                 <small>${esc(s.ip || 'no ip')} · ${esc(g?.name || s.group)} → ${esc(s.parentNode || 'none')}</small>
@@ -239,6 +270,8 @@ export class AdminEditor {
           })
           .join('')}
       </div>`;
+
+    this._bindIconFallbacks(body);
 
     body.querySelector('[data-act="start-move"]')?.addEventListener('click', () => {
       this.close();
@@ -311,9 +344,14 @@ export class AdminEditor {
 
         <label>Description<textarea class="adm-input" name="description" rows="2" placeholder="Short description shown on the 3D panel">${esc(existing?.description || '')}</textarea></label>
 
-        <label>Icon URL (local <code>icons/...</code>, <code>thesvg.org</code>, or any SVG/PNG URL)
-          <input class="adm-input" name="iconUrl" id="icon-input" value="${esc(existing?.iconUrl || 'icons/docker.svg')}">
-        </label>
+        <div class="adm-field">
+          <span class="adm-lbl">Icon URL (local <code>icons/...</code>, <code>thesvg.org</code>, or any CORS-enabled SVG/PNG URL)</span>
+          <div class="adm-icon-input-row">
+            <div class="adm-row-icon adm-icon-preview" id="icon-preview" data-fallback="${esc((existing?.name || role || '?')[0])}"></div>
+            <input class="adm-input" name="iconUrl" id="icon-input" value="${esc(existing?.iconUrl || 'icons/docker.svg')}">
+          </div>
+          <small class="adm-icon-status" id="icon-status" hidden></small>
+        </div>
         <div class="adm-icon-bar">
           <input class="adm-input" type="text" id="icon-filter" placeholder="Filter ${ICON_PRESETS.length} brand icons or type any thesvg.org slug…">
           <button class="dc-btn" type="button" id="btn-use-thesvg" title="Load https://thesvg.org/icons/<slug>/default.svg">Use slug</button>
@@ -356,9 +394,60 @@ export class AdminEditor {
         requestAnimationFrame(() => this.render());
       })
     );
+    const iconInput = body.querySelector('#icon-input');
+    const iconPreview = body.querySelector('#icon-preview');
+    const iconStatus = body.querySelector('#icon-status');
+    const nameInput = body.querySelector('input[name="name"]');
+    let previewSeq = 0;
+
+    const updateIconPreview = () => {
+      const seq = ++previewSeq;
+      const url = iconInput?.value.trim() || '';
+      const letter = (nameInput?.value.trim() || existing?.name || role || '?')[0].toUpperCase();
+      iconPreview.classList.remove('is-fallback');
+      iconPreview.title = '';
+      if (iconStatus) {
+        iconStatus.hidden = true;
+        iconStatus.textContent = '';
+      }
+      if (!url) {
+        iconPreview.textContent = letter;
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (seq !== previewSeq) return;
+        if (img.naturalWidth > 0) {
+          iconPreview.innerHTML = '';
+          iconPreview.appendChild(img);
+        } else {
+          img.onerror();
+        }
+      };
+      img.onerror = () => {
+        if (seq !== previewSeq) return;
+        iconPreview.classList.add('is-fallback');
+        iconPreview.title = 'Icon failed to load (unreachable URL or missing CORS headers)';
+        iconPreview.textContent = letter;
+        if (iconStatus) {
+          iconStatus.textContent = 'Icon could not load (check URL or CORS headers) — fallback monogram will be shown.';
+          iconStatus.hidden = false;
+        }
+      };
+      img.src = url;
+    };
+
+    updateIconPreview();
+    iconInput?.addEventListener('input', updateIconPreview);
+    nameInput?.addEventListener('input', () => {
+      if (iconPreview.classList.contains('is-fallback') || !iconInput?.value.trim()) updateIconPreview();
+    });
+
     body.querySelectorAll('[data-icon]').forEach((b) =>
       b.addEventListener('click', () => {
-        body.querySelector('#icon-input').value = b.dataset.icon;
+        iconInput.value = b.dataset.icon;
+        updateIconPreview();
       })
     );
     const iconFilter = body.querySelector('#icon-filter');
@@ -371,7 +460,8 @@ export class AdminEditor {
     body.querySelector('#btn-use-thesvg')?.addEventListener('click', () => {
       const slug = slugify(iconFilter?.value || '', '');
       if (!slug) return;
-      body.querySelector('#icon-input').value = `https://thesvg.org/icons/${slug}/default.svg`;
+      iconInput.value = `https://thesvg.org/icons/${slug}/default.svg`;
+      updateIconPreview();
       this.onNotify?.(`Set icon to thesvg.org/${slug}`, 'info');
     });
     body.querySelector('#svc-form').addEventListener('submit', (e) => {
@@ -612,7 +702,7 @@ export class AdminEditor {
                             (d, i) => `
                           <label class="adm-row adm-scan-row">
                             <input type="checkbox" data-scan-idx="${i}" checked>
-                            <div class="adm-row-icon">${d.iconUrl ? `<img src="${esc(d.iconUrl)}" alt="">` : esc(d.name[0])}</div>
+                            <div class="adm-row-icon" data-fallback="${esc((d.name || '?')[0])}">${d.iconUrl ? `<img src="${esc(d.iconUrl)}" alt="" crossorigin="anonymous">` : esc((d.name || '?')[0])}</div>
                             <div class="adm-row-main">
                               <b>${esc(d.name)} <span class="adm-tag">${esc(d.role || 'service')}</span></b>
                               <small>${esc(d.ip)}:${d.port} · ${esc(d.url)}${d.title ? ` · "${esc(d.title)}"` : ''}</small>
@@ -625,6 +715,8 @@ export class AdminEditor {
                }`
             : `<div class="adm-callout"><p>Enter your local LAN CIDR (e.g. <code>192.168.1.0/24</code>) and click <b>Scan LAN</b>. The container probes common homelab ports and fingerprints services automatically.</p></div>`
       }`;
+
+    this._bindIconFallbacks(body);
 
     body.querySelector('#scan-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -783,7 +875,7 @@ export class AdminEditor {
       if (!file) return;
       try {
         const parsed = normalizeTopology(JSON.parse(await file.text()));
-        await this._commit(parsed, `Imported ${file.name}`);
+        await this._commit(parsed, `Imported ${file.name}`, { resetHistory: true });
       } catch (err) {
         this.onNotify?.(`Invalid JSON: ${err.message}`, 'danger');
       }
@@ -791,7 +883,7 @@ export class AdminEditor {
     });
     body.querySelector('#btn-reset').addEventListener('click', async () => {
       const starter = await this.store.resetToStarter();
-      this.onApply(starter);
+      this.onApply(starter, { resetHistory: true });
       this.onNotify?.('Reset to starter demo topology', 'info');
       this.render();
     });
