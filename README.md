@@ -105,6 +105,10 @@ docker compose --profile nginx up -d
 | `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (auto-detected from the interface's actual netmask) |
 | `DISABLE_SCANNER` | `false` | Set to `true` to disable `/api/scan` completely |
 
+> **Security note on Docker socket discovery:** Mounting `/var/run/docker.sock:ro` only makes the socket *file* read-only — it does **not** restrict Docker Engine API operations and is effectively host-root-equivalent. Docker socket mounting is disabled by default; for production/shared hosts, prefer a restricted read-only Docker socket proxy (e.g. `tecnativa/docker-socket-proxy` with only `CONTAINERS=1` enabled) or use the LAN scanner instead.
+>
+> **Telemetry privacy:** `GET /api/telemetry` requires admin authentication by default and never exposes host metrics unless a hub is explicitly configured. Set `PUBLIC_TELEMETRY=true` only if you want anonymous dashboard viewers to see live host metrics.
+
 > **Tip:** On Linux hosts, uncomment `network_mode: host` in `docker-compose.yml` if your container needs direct LAN access for scanning.
 
 ---

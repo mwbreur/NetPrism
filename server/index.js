@@ -13,6 +13,7 @@ import { validateTopology } from '../src/schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+export const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -126,6 +127,7 @@ export function createApp(options = {}) {
   const dockerSocket = options.dockerSocket || DEFAULT_DOCKER_SOCKET;
   const dockerDiscoverFn = options.dockerDiscoverFn || discoverDocker;
   const localTelemetryGroup = options.localTelemetryGroup ?? (process.env.LOCAL_TELEMETRY_GROUP || '');
+  const publicTelemetry = options.publicTelemetry ?? process.env.PUBLIC_TELEMETRY === 'true';
   const telemetryAllowedHosts = new Set(
     String(options.telemetryAllowedHosts ?? process.env.TELEMETRY_ALLOWED_HOSTS ?? '')
       .split(',')
@@ -420,10 +422,11 @@ export function createApp(options = {}) {
       if (pathname === '/api/info' && req.method === 'GET') {
         const access = checkAdminAccess(req);
         return sendJson(res, 200, {
-          version: '2.2.0',
+          version: APP_VERSION,
           scanner: scannerEnabled,
           docker: isDockerAvailable(dockerSocket),
-          telemetry: true,
+          telemetry: publicTelemetry || access.allowed,
+          publicTelemetry,
           authRequired: Boolean(adminPassword) || !allowUnauthAdmin,
           authConfigured: Boolean(adminPassword),
           unauthenticatedAdmin: !adminPassword && allowUnauthAdmin,
@@ -517,6 +520,10 @@ export function createApp(options = {}) {
       }
 
       if (pathname === '/api/telemetry' && req.method === 'GET') {
+        if (!publicTelemetry) {
+          const access = checkAdminAccess(req);
+          if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        }
         const topo = readTopology();
         const validateTelemetryUrl = async (rawUrl) => {
           const target = new URL(rawUrl);

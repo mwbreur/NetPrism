@@ -32,7 +32,7 @@ export function slugify(str, fallback = 'node') {
 export class TopologyStore {
   constructor() {
     this.mode = 'static'; // 'server' | 'static'
-    this.info = { scanner: false, authRequired: false, defaultSubnet: '192.168.1.0/24', version: '2.0.0' };
+    this.info = { scanner: false, telemetry: false, authRequired: false, defaultSubnet: '192.168.1.0/24', version: '1.2.1' };
     this.token = sessionStorage.getItem(TOKEN_KEY) || '';
     this.topology = null;
   }
@@ -183,6 +183,7 @@ export class TopologyStore {
 
   async fetchTelemetry() {
     if (this.mode !== 'server') return null;
+    if (!this.info.publicTelemetry && this.isLocked) return null;
     try {
       const res = await fetch('/api/telemetry', { headers: this._headers() });
       if (res.ok) return await res.json();

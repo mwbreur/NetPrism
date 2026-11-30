@@ -9,7 +9,7 @@ import { ConnectionManager } from './connections.js';
 import { StatusService } from './status.js';
 import { Navigator } from './camera.js';
 import { DetailView } from './lod.js';
-import { TopBar, Radar, toast } from './hud.js';
+import { TopBar, Radar, toast, renderFocusBanner } from './hud.js';
 import { AdminEditor } from './editor.js';
 import { QuickPalette } from './palette.js';
 
@@ -110,8 +110,7 @@ async function main() {
   const admin = new AdminEditor(document.getElementById('admin-root'), {
     store,
     onApply: (topo) => applyTopology(topo),
-    onNotify: (msg, kind = 'info') =>
-      toast(toasts, `<i style="background:var(--${kind})"></i><b>Admin</b><span>${msg}</span>`, kind),
+    onNotify: (msg, kind = 'info') => toast(toasts, 'Admin', msg, kind),
   });
 
   const palette = new QuickPalette(document.getElementById('palette-root'), {
@@ -243,11 +242,7 @@ async function main() {
         panel.setStatus(st);
         if (!firstStatus && st.changed) {
           const kind = st.state === 'down' ? 'danger' : st.state === 'degraded' ? 'warn' : st.state === 'up' ? 'ok' : 'info';
-          toast(
-            toasts,
-            `<i style="background:var(--${kind})"></i><b>${panel.service.name}</b><span>${STATE_LABEL[st.state]}</span>`,
-            kind
-          );
+          toast(toasts, panel.service.name, STATE_LABEL[st.state], kind);
         }
       }
       for (const g of layout.groups) {
@@ -295,7 +290,7 @@ async function main() {
     nav.flyTo(camPos, pos.clone(), 1.25);
     topbar.setActive(id);
     radar.focusId = id;
-    focusBanner.innerHTML = `<span class="fb-kicker">Focus</span><b>${panel.service.name}</b><span class="fb-hint">ESC / click outside to exit</span>`;
+    renderFocusBanner(focusBanner, panel.service.name);
     focusBanner.classList.add('is-in');
     document.body.classList.add('is-focused');
   }

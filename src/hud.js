@@ -299,13 +299,36 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
+export function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+export function renderFocusBanner(el, serviceName) {
+  el.textContent = '';
+  const kicker = document.createElement('span');
+  kicker.className = 'fb-kicker';
+  kicker.textContent = 'Focus';
+  const name = document.createElement('b');
+  name.textContent = String(serviceName ?? '');
+  const hint = document.createElement('span');
+  hint.className = 'fb-hint';
+  hint.textContent = 'ESC / click outside to exit';
+  el.append(kicker, name, hint);
+}
+
 /* ============================================================================
- *  Toast notifications (status changes)
+ *  Toast notifications (status changes & admin messages — pure textContent)
  * ========================================================================== */
-export function toast(container, html, kind = 'info') {
+export function toast(container, title, message, kind = 'info') {
   const el = document.createElement('div');
   el.className = `toast toast-${kind}`;
-  el.innerHTML = html;
+  const dot = document.createElement('i');
+  dot.style.background = `var(--${kind})`;
+  const b = document.createElement('b');
+  b.textContent = String(title ?? '');
+  const span = document.createElement('span');
+  span.textContent = String(message ?? '');
+  el.append(dot, b, span);
   container.appendChild(el);
   requestAnimationFrame(() => el.classList.add('is-in'));
   setTimeout(() => {
@@ -313,4 +336,5 @@ export function toast(container, html, kind = 'info') {
     setTimeout(() => el.remove(), 400);
   }, 4200);
   while (container.children.length > 4) container.firstChild.remove();
+  return el;
 }

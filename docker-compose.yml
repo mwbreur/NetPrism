@@ -8,13 +8,17 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
-      # Optional: mount Docker socket read-only to enable 1-click Docker container auto-discovery
+      # SECURITY WARNING: Mounting /var/run/docker.sock (even with :ro) still grants full
+      # Docker Engine API access (root-equivalent on the host). Leave this disabled unless
+      # you trust the container completely, or use a read-only Docker socket proxy instead.
       # - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
       - PORT=8080
       - DATA_DIR=/data
-      # REQUIRED to enable Admin Panel edits & LAN scanning (fail-closed by default):
+      # REQUIRED to enable Admin Panel edits, LAN scanning & telemetry (fail-closed by default):
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      # Optional: expose /api/telemetry without admin auth (default: false)
+      # - PUBLIC_TELEMETRY=false
       # Optional: bind local host CPU/RAM/Temp telemetry to a hub group id (e.g. docker-host)
       # - LOCAL_TELEMETRY_GROUP=docker-host
       # - TELEMETRY_ALLOWED_HOSTS=192.168.1.10,192.168.1.20

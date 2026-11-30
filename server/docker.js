@@ -4,12 +4,29 @@ import { identifyService } from './fingerprints.js';
 
 export const DEFAULT_DOCKER_SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 
+const HTTPS_PORTS = new Set([443, 8443, 9443, 8006, 5001, 11443]);
+const PREFERRED_PORT_ORDER = [
+  443, 9443, 8443, 8006, 5001, 11443, // HTTPS web UIs first
+  8123, 3001, 3000, 8096, 8080, 81, 9000, 8065, 5000, 32400, 9090, 80, // well-known HTTP web UIs
+];
+
 export function isDockerAvailable(socketPath = DEFAULT_DOCKER_SOCKET) {
   try {
     return Boolean(socketPath) && fs.existsSync(socketPath);
   } catch {
     return false;
   }
+}
+
+export function selectPreferredPort(ports) {
+  const tcp = (ports || []).filter((p) => p && p.PublicPort && p.Type === 'tcp');
+  if (!tcp.length) return null;
+  const rank = (port) => {
+    const idx = PREFERRED_PORT_ORDER.indexOf(port);
+    return idx === -1 ? PREFERRED_PORT_ORDER.length + port : idx;
+  };
+  tcp.sort((a, b) => rank(a.PublicPort) - rank(b.PublicPort));
+  return tcp[0].PublicPort;
 }
 
 function queryDockerSocket(socketPath, apiPath, timeoutMs = 4000) {
@@ -42,42 +59,47 @@ function queryDockerSocket(socketPath, apiPath, timeoutMs = 4000) {
 
 /**
  * Pure parser converting Docker `/containers/json` items into discoverable
- * topology service suggestions. Supports optional `homelab.*` container labels.
+ * topology service suggestions.
+ * - Prefers an explicit `homelab.url` label first.
+ * - Otherwise picks the highest-priority published TCP port (HTTPS & known web UIs first).
+ * - Skips containers with no published TCP host port (or UDP-only) unless `homelab.url` is set.
  */
 export function parseDockerContainers(containers, hostIp = '127.0.0.1') {
   const discovered = [];
   for (const c of containers || []) {
     const labels = c.Labels || {};
     if (labels['homelab.ignore'] === 'true') continue;
+
+    const explicitUrl = typeof labels['homelab.url'] === 'string' ? labels['homelab.url'].trim() : '';
+    const pubPort = selectPreferredPort(c.Ports);
+    if (!pubPort && !explicitUrl) continue;
+
     const rawName = String((c.Names && c.Names[0]) || c.Id || 'container').replace(/^\//, '');
     const image = String(c.Image || '');
-    const ports = (c.Ports || []).filter((p) => p.PublicPort && p.Type === 'tcp');
-    // Pick the first published TCP port (preferring HTTPS/HTTP common ports)
-    ports.sort((a, b) => a.PublicPort - b.PublicPort);
-    const pubPort = ports[0]?.PublicPort || null;
 
     const guessed = identifyService({
-      port: pubPort || 80,
+      port: pubPort || 443,
       title: `${rawName} ${image}`,
       serverHeader: '',
       bodySnippet: image,
     });
 
-    const isTls = pubPort === 443 || pubPort === 8443 || pubPort === 9443 || pubPort === 5001 || pubPort === 8006;
+    const isTls = pubPort ? HTTPS_PORTS.has(pubPort) : explicitUrl.startsWith('https://');
     const proto = isTls ? 'https' : 'http';
-    const defaultUrl = pubPort
-      ? pubPort === 80 || pubPort === 443
-        ? `${proto}://${hostIp}`
-        : `${proto}://${hostIp}:${pubPort}`
-      : `http://${hostIp}`;
+    const defaultUrl =
+      pubPort === 80 && !isTls
+        ? `http://${hostIp}`
+        : pubPort === 443 && isTls
+          ? `https://${hostIp}`
+          : `${proto}://${hostIp}:${pubPort}`;
 
     discovered.push({
       id: rawName,
       name: labels['homelab.name'] || (guessed.name.startsWith('Web Service') ? rawName : guessed.name),
       role: labels['homelab.role'] || guessed.role || 'service',
       ip: hostIp,
-      port: pubPort || 80,
-      url: labels['homelab.url'] || defaultUrl,
+      port: pubPort || (isTls ? 443 : 80),
+      url: explicitUrl || defaultUrl,
       iconUrl: labels['homelab.icon'] || guessed.iconUrl || 'icons/docker.svg',
       description: labels['homelab.description'] || `${guessed.description} (${image})`,
       groupHint: labels['homelab.group'] || undefined,
@@ -90,7 +112,7 @@ export function parseDockerContainers(containers, hostIp = '127.0.0.1') {
 
 export async function discoverDocker({ socketPath = DEFAULT_DOCKER_SOCKET, hostIp = '127.0.0.1' } = {}) {
   if (!isDockerAvailable(socketPath)) {
-    throw new Error(`Docker socket not found at ${socketPath}. Mount /var/run/docker.sock:ro in docker-compose.yml.`);
+    throw new Error(`Docker socket not found at ${socketPath}. See README for safe Docker socket proxy setup.`);
   }
   const t0 = Date.now();
   const containers = await queryDockerSocket(socketPath, '/containers/json');

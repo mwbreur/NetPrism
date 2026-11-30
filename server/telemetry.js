@@ -3,14 +3,46 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 
-/** Reads local host CPU load, memory utilization, uptime, and optional Linux thermal zone temperature. */
+function sumCpuTimes(cpus) {
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus || []) {
+    const t = cpu?.times || {};
+    idle += t.idle || 0;
+    total += (t.user || 0) + (t.nice || 0) + (t.sys || 0) + (t.idle || 0) + (t.irq || 0);
+  }
+  return { idle, total };
+}
+
+/**
+ * Calculates real CPU utilization percentage (0–100) from two `os.cpus()` snapshots.
+ * If only one snapshot is provided, computes utilization from its cumulative ticks.
+ */
+export function computeCpuPercent(prevCpus, currCpus) {
+  const curr = sumCpuTimes(currCpus);
+  if (!prevCpus) {
+    if (curr.total <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round(((curr.total - curr.idle) / curr.total) * 100)));
+  }
+  const prev = sumCpuTimes(prevCpus);
+  const totalDelta = curr.total - prev.total;
+  const idleDelta = curr.idle - prev.idle;
+  if (totalDelta <= 0) return 0;
+  const busy = Math.max(0, totalDelta - idleDelta);
+  return Math.min(100, Math.max(0, Math.round((busy / totalDelta) * 100)));
+}
+
+let lastCpuSample = null;
+
+/** Reads real local host CPU utilization (delta across os.cpus() samples), RAM %, load1, uptime, and optional Linux temp. */
 export function readLocalTelemetry() {
-  const cpus = Math.max(1, os.cpus().length);
-  const load1 = os.loadavg()[0] || 0;
-  const cpu = Math.min(100, Math.max(1, Math.round((load1 / cpus) * 100)));
+  const currCpus = os.cpus();
+  const cpu = computeCpuPercent(lastCpuSample, currCpus);
+  lastCpuSample = currCpus;
+
   const total = os.totalmem() || 1;
   const free = os.freemem();
-  const ram = Math.min(100, Math.max(1, Math.round(((total - free) / total) * 100)));
+  const ram = Math.min(100, Math.max(0, Math.round(((total - free) / total) * 100)));
   let tempC = null;
   try {
     const raw = fs.readFileSync('/sys/class/thermal/thermal_zone0/temp', 'utf8').trim();
@@ -22,6 +54,7 @@ export function readLocalTelemetry() {
   return {
     cpu,
     ram,
+    load1: Number((os.loadavg()[0] || 0).toFixed(2)),
     tempC,
     uptimeSec: Math.round(os.uptime()),
     source: 'local',
@@ -70,8 +103,8 @@ function fetchJsonDirect(urlObj, pinnedAddress, timeoutMs = 2500) {
 /** Parses Glances `/api/4/quicklook` (or v3) JSON into normalized `{ cpu, ram, tempC }`. */
 export function parseGlancesQuicklook(json) {
   if (!json || typeof json !== 'object') return null;
-  const cpu = typeof json.cpu === 'number' ? Math.round(json.cpu) : null;
-  const ram = typeof json.mem === 'number' ? Math.round(json.mem) : null;
+  const cpu = typeof json.cpu === 'number' ? Math.min(100, Math.max(0, Math.round(json.cpu))) : null;
+  const ram = typeof json.mem === 'number' ? Math.min(100, Math.max(0, Math.round(json.mem))) : null;
   if (cpu === null && ram === null) return null;
   return {
     cpu: cpu ?? 0,
@@ -81,14 +114,19 @@ export function parseGlancesQuicklook(json) {
   };
 }
 
+/**
+ * Collects host telemetry ONLY for groups explicitly configured for telemetry.
+ * Never returns an unconditional top-level `local` object.
+ */
 export async function collectHostTelemetry(topology, { localGroupId, validateUrl } = {}) {
   const hosts = {};
-  const local = readLocalTelemetry();
+  let localCache = null;
   for (const g of topology.groups || []) {
     if (g.kind !== 'zone') continue;
     const src = g.telemetryUrl || (localGroupId && g.id === localGroupId ? 'local' : '');
     if (src === 'local') {
-      hosts[g.id] = local;
+      if (!localCache) localCache = readLocalTelemetry();
+      hosts[g.id] = localCache;
       continue;
     }
     if (src && validateUrl) {
@@ -102,5 +140,5 @@ export async function collectHostTelemetry(topology, { localGroupId, validateUrl
       }
     }
   }
-  return { hosts, local, timestamp: Date.now() };
+  return { hosts, timestamp: Date.now() };
 }
