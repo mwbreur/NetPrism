@@ -68,6 +68,20 @@ export function isBlockedIp(ip, { allowPrivate = false } = {}) {
   return true;
 }
 
+export function isPrivateNetworkIp(ip) {
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (version === 6) {
+    const lower = ip.toLowerCase();
+    if (lower.startsWith('::ffff:')) return isPrivateNetworkIp(lower.slice(7));
+    return lower.startsWith('fc') || lower.startsWith('fd');
+  }
+  return false;
+}
+
 export function createApp(options = {}) {
   const distDir = path.resolve(options.distDir || process.env.DIST_DIR || path.join(ROOT, 'dist'));
   const dataDir = path.resolve(options.dataDir || process.env.DATA_DIR || path.join(ROOT, 'data'));
@@ -246,15 +260,10 @@ export function createApp(options = {}) {
     const explicitlyAllowed = kumaAllowedHosts.has(hostname);
 
     if (!explicitlyAllowed) {
-      if (kumaAllowedHosts.size > 0) {
-        throw new HttpError(403, `Host "${hostname}" is not in KUMA_ALLOWED_HOSTS`);
-      }
-      if (!kumaAllowPrivate) {
-        throw new HttpError(
-          403,
-          'Uptime Kuma proxy target must be allowlisted via KUMA_BASE_URL or KUMA_ALLOWED_HOSTS'
-        );
-      }
+      throw new HttpError(
+        403,
+        `Host "${hostname}" is not in KUMA_BASE_URL or KUMA_ALLOWED_HOSTS`
+      );
     }
 
     // Resolve and check every IP (guards against DNS rebinding / metadata SSRF)
@@ -272,27 +281,49 @@ export function createApp(options = {}) {
       throw new HttpError(502, `No DNS records for "${hostname}"`);
     }
     for (const r of records) {
+      if (!net.isIP(r.address)) {
+        throw new HttpError(403, 'Uptime Kuma hostname resolved to an invalid IP address');
+      }
       if (!explicitlyAllowed && isBlockedIp(r.address, { allowPrivate: kumaAllowPrivate })) {
         throw new HttpError(403, `Resolved address "${r.address}" is blocked by SSRF policy`);
       }
-      // Even when explicitly allowlisted, always block cloud metadata (169.254.x.x)
-      if (r.address.startsWith('169.254.')) {
+      // An explicit hostname allowlist does not implicitly grant access to RFC1918/ULA
+      // networks. Internal Kuma deployments must opt in separately.
+      if (explicitlyAllowed && !kumaAllowPrivate && isPrivateNetworkIp(r.address)) {
+        throw new HttpError(403, 'Private network targets require KUMA_ALLOW_PRIVATE=true');
+      }
+      // Metadata/link-local destinations are never permitted, including allowlisted hosts.
+      if (r.address.startsWith('169.254.') || r.address.toLowerCase().startsWith('fe80:')) {
         throw new HttpError(403, 'Link-local metadata addresses are blocked');
       }
     }
-    return target;
+    // Pin the outbound request to the address we just validated. Otherwise the HTTP
+    // client performs a second DNS lookup, leaving a DNS-rebinding/TOCTOU gap.
+    return { target, address: records[0].address };
   }
 
   async function proxyKuma(req, res, subPath) {
     const topo = readTopology();
     const base = kumaBaseUrlEnv || String(topo.statusConfig?.kumaBaseUrl || '').trim().replace(/\/$/, '');
-    const target = await validateKumaTarget(base, subPath);
+    const { target, address } = await validateKumaTarget(base, subPath);
     const mod = target.protocol === 'https:' ? https : http;
+    const pinnedLookup = (_hostname, lookupOptions, callback) => {
+      const family = net.isIP(address);
+      if (lookupOptions?.all) callback(null, [{ address, family }]);
+      else callback(null, address, family);
+    };
     const reqOpts = {
       method: 'GET',
       timeout: 6000,
       headers: { Accept: 'application/json' },
-      ...(target.protocol === 'https:' ? { rejectUnauthorized: true, ...(kumaCa ? { ca: kumaCa } : {}) } : {}),
+      lookup: pinnedLookup,
+      ...(target.protocol === 'https:'
+        ? {
+            rejectUnauthorized: true,
+            ...(net.isIP(target.hostname) ? {} : { servername: target.hostname }),
+            ...(kumaCa ? { ca: kumaCa } : {}),
+          }
+        : {}),
     };
     const up = mod.request(target, reqOpts, (upRes) => {
       // Never follow redirects automatically; reject redirects to prevent SSRF pivot
