@@ -11,7 +11,7 @@ services:
       - PORT=8080
       - DATA_DIR=/data
       # REQUIRED to enable Admin Panel edits & LAN scanning (fail-closed by default):
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-change-me-before-exposing}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       # Trusted LAN only — explicit opt-in if you want unauthenticated admin:
       # - ALLOW_UNAUTHENTICATED_ADMIN=true
       # Uptime Kuma proxy allowlist (prevents SSRF):
