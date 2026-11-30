@@ -437,6 +437,12 @@ export class AdminEditor {
   _renderGroupForm(body, topo) {
     const isNew = this.editingGroupId === '__new__';
     const g = isNew ? null : topo.groups.find((x) => x.id === this.editingGroupId);
+    // Smart non-overlapping default position for new hubs
+    const zoneIdx = topo.groups.filter((x) => x.kind === 'zone').length;
+    const autoAngle = zoneIdx * 1.15;
+    const autoRad = 22 + Math.floor(zoneIdx / 5) * 14;
+    const defX = g?.center?.[0] ?? Math.round((Math.cos(autoAngle) * autoRad) / 2) * 2;
+    const defZ = g?.center?.[2] ?? Math.round((Math.sin(autoAngle) * autoRad + 10) / 2) * 2;
     const parentOptions = [
       ...topo.virtualNodes.map((v) => ({ id: v.id, label: `WAN · ${v.name}` })),
       ...topo.services.map((s) => ({ id: s.id, label: `Node · ${s.name}` })),
@@ -474,8 +480,8 @@ export class AdminEditor {
           </div>
         </div>
         <div class="adm-grid2">
-          <label>Floor Position X<input class="adm-input" name="cx" type="number" step="1" value="${esc(g?.center?.[0] ?? 0)}"></label>
-          <label>Floor Position Z<input class="adm-input" name="cz" type="number" step="1" value="${esc(g?.center?.[2] ?? 26)}"></label>
+          <label>Floor Position X <small>(or drag in ✥ Move mode)</small><input class="adm-input" name="cx" type="number" step="2" value="${esc(defX)}"></label>
+          <label>Floor Position Z <small>(2-unit grid snap)</small><input class="adm-input" name="cz" type="number" step="2" value="${esc(defZ)}"></label>
         </div>
         <label>Live Telemetry Source (<code>local</code> or Glances <code>/api/4/quicklook</code> URL — blank = simulated)
           <input class="adm-input" name="telemetryUrl" value="${esc(g?.telemetryUrl || '')}" placeholder="local">

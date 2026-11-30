@@ -324,6 +324,65 @@ async function main() {
     nav.flyTo(c.clone().add(new THREE.Vector3(0, r * 0.95, r * 2.1)), c, 1.3);
   }
 
+  /* ------------------------------------------------------ move / snap mode -- */
+  const moveBtn = document.getElementById('btn-move');
+  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const floorHit = new THREE.Vector3();
+  const snapRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.92, 1.0, 72),
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+  );
+  snapRing.rotation.x = -Math.PI / 2;
+  snapRing.position.y = 0.08;
+  snapRing.visible = false;
+  scene.add(snapRing);
+
+  let moveMode = false;
+  let dragging = null; // { kind: 'group'|'service', id, name, startX, startZ, curX, curZ, y, offsetX, offsetZ }
+
+  function setBannerText(kicker, title, hint) {
+    focusBanner.textContent = '';
+    const k = document.createElement('span');
+    k.className = 'fb-kicker';
+    k.textContent = kicker;
+    const b = document.createElement('b');
+    b.textContent = title;
+    const h = document.createElement('span');
+    h.className = 'fb-hint';
+    h.textContent = hint;
+    focusBanner.append(k, b, h);
+  }
+
+  function setMoveMode(on) {
+    if (on && store.isLocked) {
+      toast(toasts, 'Move Mode', 'Unlock Admin Panel first to move hubs/nodes', 'warn');
+      admin.open();
+      return;
+    }
+    moveMode = Boolean(on);
+    if (moveMode) exitFocus(false);
+    dragging = null;
+    snapRing.visible = false;
+    nav.controls.enabled = nav.mode === 'orbit';
+    moveBtn?.classList.toggle('is-active', moveMode);
+    if (moveMode) {
+      setBannerText('Layout Mode', 'Drag any Hub or Node on the floor', '2-unit grid snap · Hold Alt for free · ESC to exit');
+      focusBanner.classList.add('is-in');
+    } else if (!focused) {
+      focusBanner.classList.remove('is-in');
+    }
+  }
+  moveBtn?.addEventListener('click', () => setMoveMode(!moveMode));
+
+  function snapCoord(v, free) {
+    return free ? Math.round(v * 2) / 2 : Math.round(v / 2) * 2;
+  }
+
+  function rayFloor() {
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.ray.intersectPlane(floorPlane, floorHit) ? floorHit : null;
+  }
+
   /* ------------------------------------------------------ pointer input -- */
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -339,20 +398,125 @@ async function main() {
     const hit = raycaster.intersectObjects(panelMeshes, false)[0];
     return hit ? hit.object.userData.panel : null;
   };
+  const pickDragTarget = () => {
+    raycaster.setFromCamera(pointer, camera);
+    const panelHit = raycaster.intersectObjects(panelMeshes, false)[0];
+    if (panelHit) {
+      const p = panelHit.object.userData.panel;
+      const g = groupsById.get(p.service.group);
+      // Panels in a multi-service zone drag their whole hub unless they have a manual position
+      if (g?.kind === 'zone' && !p.service.position) return { kind: 'group', id: g.id };
+      return { kind: 'service', id: p.service.id };
+    }
+    const zoneHit = zones ? raycaster.intersectObjects(zones.getDragTargets(), false)[0] : null;
+    if (zoneHit) return { kind: 'group', id: zoneHit.object.userData.dragGroupId };
+    return null;
+  };
 
   renderer.domElement.addEventListener('pointermove', (e) => {
     setPointer(e);
+    if (dragging) {
+      const pt = rayFloor();
+      if (!pt) return;
+      const nx = snapCoord(pt.x + dragging.offsetX, e.altKey);
+      const nz = snapCoord(pt.z + dragging.offsetZ, e.altKey);
+      dragging.curX = nx;
+      dragging.curZ = nz;
+      snapRing.position.set(nx, 0.08, nz);
+      setBannerText('Moving', dragging.name, `X ${nx} · Z ${nz} (${e.altKey ? 'free' : '2u snap'})`);
+      renderer.domElement.style.cursor = 'grabbing';
+      return;
+    }
     pointerDirty = true;
   });
   renderer.domElement.addEventListener('pointerleave', () => {
     if (hovered) hovered.hovered = false;
     hovered = null;
-    renderer.domElement.style.cursor = '';
+    if (!dragging) renderer.domElement.style.cursor = '';
   });
   renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (moveMode && e.button === 0 && !admin.isOpen && !palette.isOpen) {
+      setPointer(e);
+      const hit = pickDragTarget();
+      const pt = hit ? rayFloor() : null;
+      if (hit && pt) {
+        if (hit.kind === 'group') {
+          const g = groupsById.get(hit.id);
+          dragging = {
+            kind: 'group',
+            id: g.id,
+            name: g.name,
+            startX: g.center[0],
+            startZ: g.center[2],
+            curX: g.center[0],
+            curZ: g.center[2],
+            offsetX: g.center[0] - pt.x,
+            offsetZ: g.center[2] - pt.z,
+          };
+          snapRing.scale.setScalar(g.radius || 5);
+        } else {
+          const p = panels.get(hit.id);
+          const pos = p.basePosition;
+          dragging = {
+            kind: 'service',
+            id: p.service.id,
+            name: p.service.name,
+            startX: pos.x,
+            startZ: pos.z,
+            curX: pos.x,
+            curZ: pos.z,
+            y: pos.y,
+            offsetX: pos.x - pt.x,
+            offsetZ: pos.z - pt.z,
+          };
+          snapRing.scale.setScalar(2.1);
+        }
+        snapRing.position.set(dragging.curX, 0.08, dragging.curZ);
+        snapRing.visible = true;
+        nav.controls.enabled = false;
+        renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
+    }
     downInfo = { x: e.clientX, y: e.clientY, t: performance.now() };
   });
-  renderer.domElement.addEventListener('pointerup', (e) => {
+  renderer.domElement.addEventListener('pointerup', async (e) => {
+    if (dragging) {
+      const d = dragging;
+      dragging = null;
+      snapRing.visible = false;
+      nav.controls.enabled = nav.mode === 'orbit';
+      renderer.domElement.style.cursor = moveMode ? 'grab' : '';
+      if (d.curX !== d.startX || d.curZ !== d.startZ) {
+        const next = JSON.parse(JSON.stringify(store.topology));
+        if (d.kind === 'group') {
+          const dx = d.curX - d.startX;
+          const dz = d.curZ - d.startZ;
+          const g = next.groups.find((x) => x.id === d.id);
+          if (g) g.center = [d.curX, 0, d.curZ];
+          // Shift any manually positioned services inside this zone along with it
+          for (const s of next.services) {
+            if (s.group === d.id && Array.isArray(s.position)) {
+              s.position = [Math.round((s.position[0] + dx) * 10) / 10, s.position[1], Math.round((s.position[2] + dz) * 10) / 10];
+            }
+          }
+        } else {
+          const s = next.services.find((x) => x.id === d.id);
+          if (s) s.position = [d.curX, Math.round(d.y * 10) / 10, d.curZ];
+        }
+        try {
+          const saved = await store.save(next);
+          applyTopology(saved);
+          toast(toasts, 'Moved', `${d.name} → X ${d.curX}, Z ${d.curZ}`, 'ok');
+        } catch (err) {
+          toast(toasts, 'Move failed', err.message, 'danger');
+        }
+      }
+      if (moveMode) {
+        setBannerText('Layout Mode', 'Drag any Hub or Node on the floor', '2-unit grid snap · Hold Alt for free · ESC to exit');
+      }
+      return;
+    }
     if (!downInfo || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y);
     const quick = performance.now() - downInfo.t < 450;
@@ -374,10 +538,13 @@ async function main() {
     if (e.key === 'Escape') {
       if (palette.isOpen) palette.close();
       else if (admin.isOpen) admin.close();
+      else if (moveMode) setMoveMode(false);
       else if (focused) exitFocus(true);
     } else if (e.key === '/') {
       e.preventDefault();
       palette.open();
+    } else if (e.key === 'm' || e.key === 'M') {
+      setMoveMode(!moveMode);
     } else if (e.key === 'g' || e.key === 'G') {
       admin.toggle();
     } else if (e.key === 'f' || e.key === 'F') {

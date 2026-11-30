@@ -415,6 +415,7 @@ export class ZoneManager {
         plat.rotation.x = -Math.PI / 2;
         plat.position.set(cx, 0.03, cz);
         plat.renderOrder = -1;
+        plat.userData.dragGroupId = g.id;
         this.root.add(plat);
 
         // Translucent bounding volume
@@ -445,6 +446,9 @@ export class ZoneManager {
         if (g.hub) {
           const rack = createHubRack(color);
           rack.group.position.set(cx, 0, cz);
+          rack.group.traverse((o) => {
+            if (o.isMesh) o.userData.dragGroupId = g.id;
+          });
           this.root.add(rack.group);
           this.updaters.push(rack.update);
           if (g.hubLabel || g.name) {
@@ -533,6 +537,15 @@ export class ZoneManager {
   setTelemetry(groupId, telemetry) {
     const z = this.zones.find((zz) => zz.group.id === groupId);
     if (z?.hubLabel?.setTelemetry) z.hubLabel.setTelemetry(telemetry);
+  }
+
+  /** Returns meshes representing draggable host zones (platform discs & hub racks). */
+  getDragTargets() {
+    const out = [];
+    this.root.traverse((o) => {
+      if (o.isMesh && o.userData.dragGroupId) out.push(o);
+    });
+    return out;
   }
 
   update(dt, t, camera) {
