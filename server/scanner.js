@@ -60,7 +60,7 @@ export function netmaskToPrefix(netmask) {
 export function detectDefaultSubnet(ifaces = os.networkInterfaces()) {
   for (const list of Object.values(ifaces || {})) {
     for (const info of list || []) {
-      if (info.family === 'IPv4' && !info.internal) {
+      if ((info.family === 'IPv4' || info.family === 4) && !info.internal) {
         const addr = ipToInt(info.address);
         if (addr === null || !isPrivateIp(addr)) continue;
         const rawPrefix = netmaskToPrefix(info.netmask);

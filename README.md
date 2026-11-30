@@ -56,6 +56,10 @@
 ```bash
 git clone https://github.com/mwbreur/homelab-topology-3d.git
 cd homelab-topology-3d
+
+# Generate a strong admin password and store it in the ignored local .env file
+printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+
 docker compose up -d
 ```
 
@@ -74,11 +78,11 @@ docker compose --profile nginx up -d
 |---|---|---|
 | `PORT` | `8080` | HTTP listen port |
 | `DATA_DIR` | `/data` | Persistent directory storing `topology.json` |
-| `ADMIN_PASSWORD` | *(required for writes)* | **Fail-closed by default:** writes and LAN scans are disabled until `ADMIN_PASSWORD` is set |
-| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Explicit opt-in to allow unauthenticated edits/scans on a private, trusted LAN |
-| `KUMA_BASE_URL` | *(empty)* | Server-side trusted Uptime Kuma origin for `/api/kuma/*` (prevents SSRF) |
+| `ADMIN_PASSWORD` | *(empty; admin locked)* | Set a strong secret in `.env` to enable authenticated edits and LAN scans. Never use a shared/default password. |
+| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Explicit opt-in to unauthenticated admin on a trusted LAN only; not recommended. |
+| `KUMA_BASE_URL` | *(empty)* | Server-side trusted Uptime Kuma origin; its hostname is allowlisted automatically. |
 | `KUMA_ALLOWED_HOSTS` | *(empty)* | Comma-separated allowlist of trusted Kuma hostnames |
-| `KUMA_ALLOW_PRIVATE` | `false` | Allow private RFC1918 targets when proxying to an internal Kuma instance |
+| `KUMA_ALLOW_PRIVATE` | `false` | Permit RFC1918/ULA addresses only for an allowlisted Kuma host; set `KUMA_BASE_URL` or `KUMA_ALLOWED_HOSTS` as well. |
 | `KUMA_CA_CERT` | *(empty)* | Path to a PEM CA certificate for self-signed internal Kuma TLS (TLS verification stays enabled) |
 | `DEFAULT_SUBNET` | *(auto-detected)* | Default CIDR pre-filled in the LAN Scanner (auto-detected from the interface's actual netmask) |
 | `DISABLE_SCANNER` | `false` | Set to `true` to disable `/api/scan` completely |
@@ -139,8 +143,8 @@ npm run build && npm start
 | `GET /api/info` | Backend capabilities, auth state, and auto-detected LAN subnet |
 | `POST /api/auth` | Authenticate with `ADMIN_PASSWORD` → returns `X-Admin-Token` |
 | `GET /api/topology` | Fetch persisted `/data/topology.json` |
-| `PUT /api/topology` | Save updated topology to disk *(protected if `ADMIN_PASSWORD` set)* |
-| `POST /api/scan` | Scan a private RFC1918 CIDR and fingerprint services *(protected if `ADMIN_PASSWORD` set)* |
+| `PUT /api/topology` | Save updated topology to disk *(disabled until admin authentication is configured; requires a valid token)* |
+| `POST /api/scan` | Scan a private RFC1918 CIDR and fingerprint services *(disabled until admin authentication is configured; requires a valid token)* |
 | `GET /api/kuma/*` | Built-in zero-CORS proxy to your configured `statusConfig.kumaBaseUrl` |
 
 ---
