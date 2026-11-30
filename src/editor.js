@@ -6,6 +6,27 @@ const COLOR_PRESETS = ['#22d3ee', '#34d399', '#67e8f9', '#fbbf24', '#a78bfa', '#
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** Pure-HTML custom dropdown (avoids native OS <select> popup widgets that can freeze embedded webviews). */
+function customSelect(name, options, selectedValue, id = '') {
+  const cur = options.find((o) => String(o.value) === String(selectedValue ?? '')) || options[0] || { value: '', label: '' };
+  return `
+    <div class="adm-select" data-select>
+      <input type="hidden" ${name ? `name="${esc(name)}"` : ''} ${id ? `id="${esc(id)}"` : ''} value="${esc(cur.value)}">
+      <button type="button" class="adm-input adm-select-btn" data-select-toggle>
+        <span data-select-label>${esc(cur.label)}</span>
+        <span class="adm-select-chev">▾</span>
+      </button>
+      <div class="adm-select-menu">
+        ${options
+          .map(
+            (o) =>
+              `<button type="button" class="adm-select-opt ${String(o.value) === String(cur.value) ? 'is-active' : ''}" data-select-val="${esc(o.value)}">${esc(o.label)}</button>`
+          )
+          .join('')}
+      </div>
+    </div>`;
+}
+
 function clone(v) {
   return JSON.parse(JSON.stringify(v));
 }
@@ -62,8 +83,32 @@ export class AdminEditor {
         this.render();
       })
     );
-    this.root.querySelector('.adm-drawer').addEventListener('keydown', (e) => {
+    const drawer = this.root.querySelector('.adm-drawer');
+    drawer.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') e.stopPropagation();
+    });
+    // Delegated handler for pure-HTML custom dropdowns
+    drawer.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-select-val]');
+      if (opt) {
+        e.preventDefault();
+        const wrap = opt.closest('[data-select]');
+        wrap.querySelector('input[type="hidden"]').value = opt.dataset.selectVal;
+        wrap.querySelector('[data-select-label]').textContent = opt.textContent;
+        wrap.querySelectorAll('[data-select-val]').forEach((b) => b.classList.toggle('is-active', b === opt));
+        wrap.classList.remove('is-open');
+        return;
+      }
+      const toggle = e.target.closest('[data-select-toggle]');
+      if (toggle) {
+        e.preventDefault();
+        const wrap = toggle.closest('[data-select]');
+        const willOpen = !wrap.classList.contains('is-open');
+        drawer.querySelectorAll('[data-select].is-open').forEach((s) => s.classList.remove('is-open'));
+        if (willOpen) wrap.classList.add('is-open');
+        return;
+      }
+      drawer.querySelectorAll('[data-select].is-open').forEach((s) => s.classList.remove('is-open'));
     });
   }
 
@@ -240,9 +285,7 @@ export class AdminEditor {
         <div class="adm-grid2">
           <label>Name<input class="adm-input" name="name" required value="${esc(existing?.name || '')}" placeholder="e.g. Proxmox VE"></label>
           <label>Role
-            <select class="adm-input" name="role">
-              ${NODE_ROLES.map((r) => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${r.label}</option>`).join('')}
-            </select>
+            ${customSelect('role', NODE_ROLES.map((r) => ({ value: r.id, label: r.label })), role)}
           </label>
         </div>
 
@@ -253,15 +296,10 @@ export class AdminEditor {
 
         <div class="adm-grid2">
           <label>Host Hub / Zone
-            <select class="adm-input" name="group">
-              ${topo.groups.map((g) => `<option value="${esc(g.id)}" ${g.id === defaultGroup ? 'selected' : ''}>${esc(g.name)} (${esc(g.kind)})</option>`).join('')}
-            </select>
+            ${customSelect('group', topo.groups.map((g) => ({ value: g.id, label: `${g.name} (${g.kind})` })), defaultGroup)}
           </label>
           <label>Parent Uplink (traffic cable)
-            <select class="adm-input" name="parentNode">
-              <option value="">(None)</option>
-              ${parentOptions.map((o) => `<option value="${esc(o.id)}" ${o.id === defaultParent ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
-            </select>
+            ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], defaultParent)}
           </label>
         </div>
 
@@ -416,9 +454,7 @@ export class AdminEditor {
         </div>
         <div class="adm-grid2">
           <label>Zone Kind
-            <select class="adm-input" name="kind">
-              ${GROUP_KINDS.map((k) => `<option value="${k.id}" ${k.id === (g?.kind || 'zone') ? 'selected' : ''}>${k.label}</option>`).join('')}
-            </select>
+            ${customSelect('kind', GROUP_KINDS.map((k) => ({ value: k.id, label: k.label })), g?.kind || 'zone')}
           </label>
           <label>Glow Color
             <div class="adm-colors">
@@ -434,10 +470,7 @@ export class AdminEditor {
         <div class="adm-grid2">
           <label>Hub Rack Title<input class="adm-input" name="hubLabel" value="${esc(g?.hubLabel || '')}" placeholder="e.g. Proxmox VE · VMs"></label>
           <label>Parent Uplink (Switch / Router)
-            <select class="adm-input" name="parentNode">
-              <option value="">(None)</option>
-              ${parentOptions.map((o) => `<option value="${esc(o.id)}" ${o.id === g?.parentNode ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
-            </select>
+            ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], g?.parentNode || '')}
           </label>
         </div>
         <div class="adm-grid2">
@@ -533,12 +566,9 @@ export class AdminEditor {
                </div>
                ${
                  items.length
-                   ? `<label class="adm-inline">Assign selected to hub:
-                        <select class="adm-input" id="scan-target-group">
-                          <option value="__auto__">Auto-create hub per host IP</option>
-                          ${topo.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}
-                        </select>
-                      </label>
+                   ? `<div class="adm-inline"><span>Assign selected to hub:</span>
+                        ${customSelect('', [{ value: '__auto__', label: 'Auto-create hub per host IP' }, ...topo.groups.map((g) => ({ value: g.id, label: g.name }))], '__auto__', 'scan-target-group')}
+                      </div>
                       <div class="adm-list">
                         ${items
                           .map(
@@ -669,11 +699,15 @@ export class AdminEditor {
         <h3>Uptime Kuma Health Integration</h3>
         <div class="adm-grid2">
           <label>Status Mode
-            <select class="adm-input" name="mode">
-              <option value="simulated" ${sc.mode === 'simulated' ? 'selected' : ''}>Simulated (demo)</option>
-              <option value="auto" ${sc.mode === 'auto' ? 'selected' : ''}>Auto (Kuma with simulated fallback)</option>
-              <option value="kuma" ${sc.mode === 'kuma' ? 'selected' : ''}>Uptime Kuma only</option>
-            </select>
+            ${customSelect(
+              'mode',
+              [
+                { value: 'simulated', label: 'Simulated (demo)' },
+                { value: 'auto', label: 'Auto (Kuma with simulated fallback)' },
+                { value: 'kuma', label: 'Uptime Kuma only' },
+              ],
+              sc.mode
+            )}
           </label>
           <label>Status Page Slug<input class="adm-input" name="statusPageSlug" value="${esc(sc.statusPageSlug)}" placeholder="homelab"></label>
         </div>

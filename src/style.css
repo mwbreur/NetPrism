@@ -503,3 +503,29 @@ kbd {
 .pal-item-text b { font-family: 'Orbitron', monospace; font-size: 12.5px; color: #fff; letter-spacing: 0.04em; }
 .pal-item-text small { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pal-empty { padding: 24px; text-align: center; color: var(--text-dim); font-size: 14px; }
+
+/* ───────────── Custom Pure-HTML Dropdowns (no OS select popups) ───────────── */
+.adm-select { position: relative; width: 100%; }
+.adm-select-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  text-align: left; cursor: pointer;
+}
+.adm-select-btn > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-select-chev { color: var(--cyan); font-size: 12px; transition: transform 0.15s; flex-shrink: 0; }
+.adm-select.is-open .adm-select-chev { transform: rotate(180deg); }
+.adm-select-menu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+  max-height: 220px; overflow-y: auto; display: none; flex-direction: column; gap: 2px;
+  padding: 5px; border-radius: 12px;
+  background: rgba(7, 13, 28, 0.99); border: 1px solid rgba(34, 211, 238, 0.45);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 20px rgba(34, 211, 238, 0.2);
+}
+.adm-select.is-open .adm-select-menu { display: flex; }
+.adm-select-opt {
+  width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px;
+  font: 600 13.5px 'Rajdhani', sans-serif; color: var(--text);
+  transition: background 0.12s, color 0.12s;
+}
+.adm-select-opt:hover { background: rgba(34, 211, 238, 0.14); color: #fff; }
+.adm-select-opt.is-active { background: rgba(34, 211, 238, 0.22); color: var(--cyan-bright); }
+.adm-inline > .adm-select { flex: 1; }
