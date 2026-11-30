@@ -4,6 +4,7 @@
 
 **An interactive, dark-mode cyber/glassmorphic 3D Network Topology & Service Dashboard for your Homelab.**
 
+[![Release](https://img.shields.io/github/v/release/mwbreur/homelab-topology-3d?style=flat-square&color=22d3ee)](https://github.com/mwbreur/homelab-topology-3d/releases)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-22d3ee?style=flat-square&logo=githubpages&logoColor=white)](https://mwbreur.github.io/homelab-topology-3d/)
 [![GHCR](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-34d399?style=flat-square&logo=docker&logoColor=white)](https://github.com/mwbreur/homelab-topology-3d/pkgs/container/homelab-topology-3d)
 [![CI](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml)
@@ -195,6 +196,17 @@ npm run test:e2e
 | `PUT /api/topology` | Save updated topology to disk *(disabled until admin authentication is configured; requires a valid token)* |
 | `POST /api/scan` | Scan a private RFC1918 CIDR and fingerprint services *(disabled until admin authentication is configured; requires a valid token)* |
 | `GET /api/kuma/*` | Built-in zero-CORS proxy to your configured `statusConfig.kumaBaseUrl` |
+| `GET /api/telemetry` | Live host CPU/RAM/temperature telemetry *(admin-authenticated by default; set `PUBLIC_TELEMETRY=true` to share publicly)* |
+
+---
+
+## 📝 Recent Changes (`v1.3.1`)
+
+- **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`):** Bounded 50-step history for topology edits and 3D drags, with `↶` / `↷` buttons in the Admin Panel and automatic reset on JSON import or demo reset.
+- **Move Mode reliability:** Pointer capture + window-level `pointerup` / `pointercancel` / `blur` handling prevents stuck drags when releasing outside the canvas; holding `Alt` performs true continuous free placement.
+- **Live vs. Simulated Telemetry clarity:** 3D host hub billboards now display `· LIVE` or `· SIM`, and telemetry polling uses non-overlapping `AbortController` timeouts with generation guards to drop stale responses.
+- **Custom SVG icon fallbacks:** Broken or non-CORS icon URLs gracefully render an amber fallback monogram in both 3D panels and the Admin UI, with live preview warnings in the node editor.
+- **Playwright Browser E2E CI:** Automated headless Chromium E2E test suite (`npm run test:e2e`) running on every push and PR.
 
 ---
 
