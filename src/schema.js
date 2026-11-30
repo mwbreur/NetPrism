@@ -3,7 +3,7 @@
  * ========================================================================== */
 
 const VALID_GROUP_KINDS = new Set(['zone', 'standalone', 'floating']);
-const VALID_ROLES = new Set(['service', 'modem', 'router', 'switch', 'host']);
+const VALID_ROLES = new Set(['service', 'modem', 'router', 'switch', 'host', 'ap', 'iot', 'camera']);
 const VALID_STATUS_MODES = new Set(['simulated', 'auto', 'kuma']);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 

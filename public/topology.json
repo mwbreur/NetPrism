@@ -50,6 +50,17 @@
       "kind": "standalone",
       "center": [0, 0, 21],
       "color": "#67e8f9"
+    },
+    {
+      "id": "edge-iot",
+      "name": "APs, IoT & Cameras",
+      "ip": "VLAN 20 · Edge",
+      "kind": "zone",
+      "center": [0, 0, 34],
+      "color": "#a78bfa",
+      "parentNode": "core-switch",
+      "hubLabel": "Wi-Fi · IoT · Cameras",
+      "showHub": false
     }
   ],
   "services": [
@@ -228,6 +239,45 @@
       "parentNode": "core-switch",
       "statusEndpoint": "Backup NAS",
       "position": [8, 3.4, 21],
+      "embed": false
+    },
+    {
+      "id": "wifi-ap",
+      "name": "Wi-Fi Access Point",
+      "role": "ap",
+      "ip": "192.168.20.10",
+      "url": "https://192.168.20.10",
+      "iconUrl": "icons/unifi.svg",
+      "description": "PoE Wi-Fi 6E/7 access point serving main, guest, and IoT SSIDs.",
+      "group": "edge-iot",
+      "parentNode": "core-switch",
+      "statusEndpoint": "Access Point",
+      "embed": false
+    },
+    {
+      "id": "iot-hub",
+      "name": "IoT / Smart Devices",
+      "role": "iot",
+      "ip": "192.168.20.20",
+      "url": "http://192.168.20.20:8080",
+      "iconUrl": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/zigbee2mqtt.svg",
+      "description": "Isolated IoT VLAN for Zigbee/Matter sensors, ESPHome nodes, and smart plugs.",
+      "group": "edge-iot",
+      "parentNode": "wifi-ap",
+      "statusEndpoint": "IoT Hub",
+      "embed": false
+    },
+    {
+      "id": "cameras-nvr",
+      "name": "Cameras / NVR",
+      "role": "camera",
+      "ip": "192.168.20.30",
+      "url": "http://192.168.20.30:5000",
+      "iconUrl": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/frigate.svg",
+      "description": "PoE security cameras with local AI object detection and NVR recording.",
+      "group": "edge-iot",
+      "parentNode": "core-switch",
+      "statusEndpoint": "Cameras",
       "embed": false
     }
   ],

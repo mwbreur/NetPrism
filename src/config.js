@@ -56,6 +56,10 @@ export const ICON_PRESETS = [
   { label: 'Vaultwarden', url: `${DI}/vaultwarden.svg` },
   { label: 'Gitea', url: `${DI}/gitea.svg` },
   { label: 'Ollama / AI', url: `${DI}/ollama.svg` },
+  { label: 'Omada / Access Point', url: `${DI}/tp-link-omada.svg` },
+  { label: 'ESPHome / IoT', url: `${DI}/esphome.svg` },
+  { label: 'Zigbee2MQTT / IoT', url: `${DI}/zigbee2mqtt.svg` },
+  { label: 'Frigate / Cameras', url: `${DI}/frigate.svg` },
   { label: 'Code / Utility', url: 'icons/code.svg' },
 ];
 
@@ -65,6 +69,9 @@ export const NODE_ROLES = [
   { id: 'router', label: 'Router / Firewall' },
   { id: 'switch', label: 'Network Switch' },
   { id: 'host', label: 'Host / Server' },
+  { id: 'ap', label: 'Access Point (Wi-Fi)' },
+  { id: 'iot', label: 'IoT / Smart Device' },
+  { id: 'camera', label: 'Security Camera / NVR' },
 ];
 
 export const GROUP_KINDS = [
