@@ -1,23 +1,25 @@
 <div align="center">
 
-# ⚡ HomeLab Topology 3D
+<img src="docs/netprism-banner.jpg" alt="NetPrism — 3D Network Topology" width="820" />
+
+# 💎 NetPrism
 
 **An interactive, dark-mode cyber/glassmorphic 3D Network Topology & Service Dashboard for your Homelab.**
 
-[![Release](https://img.shields.io/github/v/release/mwbreur/homelab-topology-3d?style=flat-square&color=22d3ee)](https://github.com/mwbreur/homelab-topology-3d/releases)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-22d3ee?style=flat-square&logo=githubpages&logoColor=white)](https://mwbreur.github.io/homelab-topology-3d/)
-[![GHCR](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-34d399?style=flat-square&logo=docker&logoColor=white)](https://github.com/mwbreur/homelab-topology-3d/pkgs/container/homelab-topology-3d)
-[![CI](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/mwbreur/homelab-topology-3d/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mwbreur/NetPrism?style=flat-square&color=22d3ee)](https://github.com/mwbreur/NetPrism/releases)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-22d3ee?style=flat-square&logo=githubpages&logoColor=white)](https://mwbreur.github.io/NetPrism/)
+[![GHCR](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-34d399?style=flat-square&logo=docker&logoColor=white)](https://github.com/mwbreur/NetPrism/pkgs/container/netprism)
+[![CI](https://github.com/mwbreur/NetPrism/actions/workflows/ci.yml/badge.svg)](https://github.com/mwbreur/NetPrism/actions/workflows/ci.yml)
 [![Three.js](https://img.shields.io/badge/Three.js-0.170-22d3ee?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-fbbf24?style=flat-square)](LICENSE)
 
 <br />
 
-**[🚀 Try the Live Interactive 3D Demo →](https://mwbreur.github.io/homelab-topology-3d/)**
+**[🚀 Try the Live Interactive 3D Demo →](https://mwbreur.github.io/NetPrism/)**
 
 <br />
 
-<img src="docs/demo.gif" alt="HomeLab Topology 3D — Live Interactive Demo" width="760" />
+<img src="docs/demo.gif" alt="NetPrism — Live Interactive Demo" width="760" />
 
 <sub><i>3D orbit &amp; animated traffic pulses · Zoom-in LOD panel · Built-in Admin Topology Editor</i></sub>
 
@@ -65,18 +67,18 @@
 Pull the pre-built image directly from GitHub Container Registry (no build needed):
 
 ```bash
-docker run -d --name homelab-topology-3d \
+docker run -d --name NetPrism \
   -p 8080:8080 \
   -v ./data:/data \
   -e ADMIN_PASSWORD="$(openssl rand -hex 32)" \
-  ghcr.io/mwbreur/homelab-topology-3d:latest
+  ghcr.io/mwbreur/netprism:latest
 ```
 
 Or use `docker-compose.yml` (supports optional Docker socket discovery and `--profile nginx`):
 
 ```bash
-git clone https://github.com/mwbreur/homelab-topology-3d.git
-cd homelab-topology-3d
+git clone https://github.com/mwbreur/NetPrism.git
+cd NetPrism
 
 # Generate a strong admin password and store it in the ignored local .env file
 printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env

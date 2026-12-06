@@ -239,8 +239,8 @@ async function main() {
     clearSceneTopology();
 
     // Update branding
-    const title = topology.meta?.title || 'HomeLab Topology';
-    const sub = topology.meta?.subtitle || '3D Network Map';
+    const title = topology.meta?.title || 'NetPrism';
+    const sub = topology.meta?.subtitle || '3D Network Topology';
     document.title = `${title} | 3D`;
     document.getElementById('brand-title').textContent = title;
     document.getElementById('brand-sub').textContent = sub;

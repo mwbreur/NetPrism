@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HomeLab Topology 3D</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect x=%274%27 y=%274%27 width=%2792%27 height=%2792%27 rx=%2722%27 fill=%27%2305070f%27 stroke=%27%2322d3ee%27 stroke-width=%276%27/%3E%3Cpolygon points=%2756,16 26,55 48,55 42,84 74,44 52,44%27 fill=%27%2322d3ee%27/%3E%3C/svg%3E">
+  <title>NetPrism — 3D Network Topology</title>
+  <link rel="icon" type="image/jpeg" href="netprism-icon.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,14 +16,24 @@
 
     <!-- ───────────── Top HUD ───────────── -->
     <header id="hud" class="hud-top">
-      <div class="brand" aria-label="HomeLab Topology">
+      <div class="brand" aria-label="NetPrism">
         <svg class="brand-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
-          <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
+          <defs>
+            <linearGradient id="np-grad" x1="12" y1="12" x2="88" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#22d3ee"/>
+              <stop offset="52%" stop-color="#a78bfa"/>
+              <stop offset="100%" stop-color="#f472b6"/>
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="92" height="92" rx="22" stroke="url(#np-grad)" stroke-width="5" fill="#05070f"/>
+          <polygon points="50,16 18,76 82,76" stroke="url(#np-grad)" stroke-width="5.5" fill="rgba(34,211,238,0.12)" stroke-linejoin="round"/>
+          <line x1="50" y1="16" x2="50" y2="76" stroke="#67e8f9" stroke-width="2.5" opacity="0.75"/>
+          <line x1="50" y1="48" x2="82" y2="76" stroke="#f472b6" stroke-width="2.5" opacity="0.75"/>
+          <line x1="50" y1="48" x2="18" y2="76" stroke="#a78bfa" stroke-width="2.5" opacity="0.75"/>
         </svg>
         <span class="brand-text">
-          <span class="brand-title" id="brand-title">HomeLab Topology</span>
-          <span class="brand-sub" id="brand-sub">3D Network Map</span>
+          <span class="brand-title" id="brand-title">NetPrism</span>
+          <span class="brand-sub" id="brand-sub">3D Network Topology</span>
         </span>
       </div>
       <nav id="hud-nav" class="hud-nav" aria-label="Services and host groups"></nav>
@@ -73,8 +83,18 @@
 
   <div id="loader" class="loader">
     <svg class="brand-mark loader-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
-      <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
-      <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
+      <defs>
+        <linearGradient id="np-grad-l" x1="12" y1="12" x2="88" y2="88" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#22d3ee"/>
+          <stop offset="52%" stop-color="#a78bfa"/>
+          <stop offset="100%" stop-color="#f472b6"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="92" height="92" rx="22" stroke="url(#np-grad-l)" stroke-width="5" fill="#05070f"/>
+      <polygon points="50,16 18,76 82,76" stroke="url(#np-grad-l)" stroke-width="5.5" fill="rgba(34,211,238,0.12)" stroke-linejoin="round"/>
+      <line x1="50" y1="16" x2="50" y2="76" stroke="#67e8f9" stroke-width="2.5" opacity="0.75"/>
+      <line x1="50" y1="48" x2="82" y2="76" stroke="#f472b6" stroke-width="2.5" opacity="0.75"/>
+      <line x1="50" y1="48" x2="18" y2="76" stroke="#a78bfa" stroke-width="2.5" opacity="0.75"/>
     </svg>
     <div class="loader-text">Initialising network map…</div>
   </div>

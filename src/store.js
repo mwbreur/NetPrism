@@ -1,8 +1,8 @@
 import { DEFAULT_TOPOLOGY } from './config.js';
 import { validateTopology } from './schema.js';
 
-const STORAGE_KEY = 'homelab-topology-3d:v1';
-const TOKEN_KEY = 'homelab-topology-3d:token';
+const STORAGE_KEY = 'netprism:v1';
+const TOKEN_KEY = 'netprism:token';
 
 function clone(v) {
   return JSON.parse(JSON.stringify(v));

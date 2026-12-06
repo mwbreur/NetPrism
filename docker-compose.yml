@@ -1,8 +1,8 @@
 services:
-  homelab-topology:
-    image: ghcr.io/mwbreur/homelab-topology-3d:latest
+  netprism:
+    image: ghcr.io/mwbreur/netprism:latest
     build: .
-    container_name: homelab-topology-3d
+    container_name: netprism
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -40,11 +40,11 @@ services:
   # Optional built-in Nginx reverse proxy (start with: docker compose --profile nginx up -d)
   nginx:
     image: nginx:1.27-alpine
-    container_name: homelab-topology-nginx
+    container_name: netprism-nginx
     profiles: ["nginx"]
     restart: unless-stopped
     depends_on:
-      - homelab-topology
+      - netprism
     ports:
       - "8088:80"
     volumes:

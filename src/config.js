@@ -120,7 +120,7 @@ export const GROUP_KINDS = [
 ];
 
 export const DEFAULT_TOPOLOGY = {
-  meta: { title: 'HomeLab Topology', subtitle: '3D Network Map' },
+  meta: { title: 'NetPrism', subtitle: '3D Network Topology' },
   virtualNodes: [{ id: 'wan', name: 'ISP / WAN', position: [0, 16, -10], color: '#67e8f9' }],
   groups: [
     { id: 'core', name: 'Core Network', ip: '192.168.1.1', kind: 'zone', center: [0, 0, -2], radius: 6.8, color: '#22d3ee', parentNode: 'wan', showHub: false },

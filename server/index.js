@@ -577,8 +577,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       : process.env.ALLOW_UNAUTHENTICATED_ADMIN === 'true'
         ? 'UNAUTHENTICATED (ALLOW_UNAUTHENTICATED_ADMIN=true)'
         : 'read-only / fail-closed (set ADMIN_PASSWORD to unlock writes & scanner)';
-    console.log(`[homelab-topology-3d] Listening on http://${HOST}:${PORT}`);
-    console.log(`[homelab-topology-3d] Topology file: ${topologyFile}`);
-    console.log(`[homelab-topology-3d] Admin auth: ${authMode}`);
+    console.log(`[netprism] Listening on http://${HOST}:${PORT}`);
+    console.log(`[netprism] Topology file: ${topologyFile}`);
+    console.log(`[netprism] Admin auth: ${authMode}`);
   });
 }

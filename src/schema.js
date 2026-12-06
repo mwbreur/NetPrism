@@ -50,8 +50,8 @@ export function validateTopology(raw) {
     errors.push('meta: must be an object');
   }
   const meta = {
-    title: typeof metaRaw?.title === 'string' && metaRaw.title.trim() ? metaRaw.title.trim() : 'HomeLab Topology',
-    subtitle: typeof metaRaw?.subtitle === 'string' ? metaRaw.subtitle.trim() : '3D Network Map',
+    title: typeof metaRaw?.title === 'string' && metaRaw.title.trim() ? metaRaw.title.trim() : 'NetPrism',
+    subtitle: typeof metaRaw?.subtitle === 'string' ? metaRaw.subtitle.trim() : '3D Network Topology',
   };
 
   // virtualNodes

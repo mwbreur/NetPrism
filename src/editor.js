@@ -861,8 +861,8 @@ export class AdminEditor {
       e.preventDefault();
       const fd = new FormData(e.target);
       const next = clone(topo);
-      next.meta.title = String(fd.get('title') || 'HomeLab Topology').trim();
-      next.meta.subtitle = String(fd.get('subtitle') || '3D Network Map').trim();
+      next.meta.title = String(fd.get('title') || 'NetPrism').trim();
+      next.meta.subtitle = String(fd.get('subtitle') || '3D Network Topology').trim();
       next.statusConfig.mode = fd.get('mode');
       next.statusConfig.statusPageSlug = String(fd.get('statusPageSlug') || 'homelab').trim();
       next.statusConfig.kumaBaseUrl = String(fd.get('kumaBaseUrl') || '').trim();

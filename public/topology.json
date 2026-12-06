@@ -1,13 +1,17 @@
 {
   "meta": {
-    "title": "HomeLab Topology",
-    "subtitle": "3D Network Map"
+    "title": "NetPrism",
+    "subtitle": "3D Network Topology"
   },
   "virtualNodes": [
     {
       "id": "wan",
       "name": "ISP / WAN",
-      "position": [0, 16, -10],
+      "position": [
+        0,
+        16,
+        -10
+      ],
       "color": "#67e8f9"
     }
   ],
@@ -17,7 +21,11 @@
       "name": "Core Network",
       "ip": "192.168.1.1",
       "kind": "zone",
-      "center": [0, 0, -2],
+      "center": [
+        0,
+        0,
+        -2
+      ],
       "radius": 6.8,
       "color": "#22d3ee",
       "parentNode": "wan",
@@ -28,38 +36,54 @@
       "name": "Docker Host",
       "ip": "192.168.1.10",
       "kind": "zone",
-      "center": [-19, 0, 9],
+      "center": [
+        -19,
+        0,
+        9
+      ],
       "color": "#34d399",
       "parentNode": "core-switch",
-      "hubLabel": "Linux Server · Docker"
+      "hubLabel": "Linux Server \u00b7 Docker"
     },
     {
       "id": "nas-host",
       "name": "NAS & Apps",
       "ip": "192.168.1.20",
       "kind": "zone",
-      "center": [19, 0, 9],
+      "center": [
+        19,
+        0,
+        9
+      ],
       "color": "#22d3ee",
       "parentNode": "core-switch",
-      "hubLabel": "NAS · Storage & Apps"
+      "hubLabel": "NAS \u00b7 Storage & Apps"
     },
     {
       "id": "lan",
       "name": "LAN Nodes",
       "ip": ".30 / .40",
       "kind": "standalone",
-      "center": [0, 0, 21],
+      "center": [
+        0,
+        0,
+        21
+      ],
       "color": "#67e8f9"
     },
     {
       "id": "edge-iot",
       "name": "APs, IoT & Cameras",
-      "ip": "VLAN 20 · Edge",
+      "ip": "VLAN 20 \u00b7 Edge",
       "kind": "zone",
-      "center": [0, 0, 34],
+      "center": [
+        0,
+        0,
+        34
+      ],
       "color": "#a78bfa",
       "parentNode": "core-switch",
-      "hubLabel": "Wi-Fi · IoT · Cameras",
+      "hubLabel": "Wi-Fi \u00b7 IoT \u00b7 Cameras",
       "showHub": false
     }
   ],
@@ -74,9 +98,13 @@
       "description": "Fiber / DOCSIS modem bridging ISP uplink to the primary firewall.",
       "group": "core",
       "parentNode": "wan",
-      "position": [0, 11.4, -7.2],
+      "position": [
+        0,
+        11.4,
+        -7.2
+      ],
       "embed": false,
-      "embedReason": "Demo placeholder — edit this node in the Admin Panel with your own modem address."
+      "embedReason": "Demo placeholder \u2014 edit this node in the Admin Panel with your own modem address."
     },
     {
       "id": "router",
@@ -89,10 +117,14 @@
       "group": "core",
       "parentNode": "modem",
       "statusEndpoint": "Router",
-      "position": [0, 7.4, -3.5],
+      "position": [
+        0,
+        7.4,
+        -3.5
+      ],
       "sandbox": true,
       "embed": false,
-      "embedReason": "Demo placeholder — update the URL in the Admin Panel to point to your router."
+      "embedReason": "Demo placeholder \u2014 update the URL in the Admin Panel to point to your router."
     },
     {
       "id": "core-switch",
@@ -105,9 +137,13 @@
       "group": "core",
       "parentNode": "router",
       "statusEndpoint": "Core Switch",
-      "position": [0, 3.3, 0.8],
+      "position": [
+        0,
+        3.3,
+        0.8
+      ],
       "embed": false,
-      "embedReason": "Demo placeholder — update with your managed switch UI URL."
+      "embedReason": "Demo placeholder \u2014 update with your managed switch UI URL."
     },
     {
       "id": "adguard",
@@ -224,7 +260,11 @@
       "group": "lan",
       "parentNode": "core-switch",
       "statusEndpoint": "Compute Node",
-      "position": [-8, 3.4, 21],
+      "position": [
+        -8,
+        3.4,
+        21
+      ],
       "embed": false
     },
     {
@@ -238,7 +278,11 @@
       "group": "lan",
       "parentNode": "core-switch",
       "statusEndpoint": "Backup NAS",
-      "position": [8, 3.4, 21],
+      "position": [
+        8,
+        3.4,
+        21
+      ],
       "embed": false
     },
     {
