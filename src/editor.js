@@ -32,6 +32,18 @@ function clone(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
+function uniqueNodeId(topo, base) {
+  const taken = new Set([
+    ...(topo.services || []).map((s) => s.id),
+    ...(topo.groups || []).map((g) => g.id),
+    ...(topo.virtualNodes || []).map((v) => v.id),
+  ]);
+  if (!taken.has(base)) return base;
+  let candidate = `${base}-${Math.random().toString(36).slice(2, 5)}`;
+  while (taken.has(candidate)) candidate = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  return candidate;
+}
+
 function parsePos(x, y, z) {
   if (x === '' && y === '' && z === '') return undefined;
   const nx = Number(x);
@@ -218,7 +230,7 @@ export class AdminEditor {
         <div class="dc-blocked-badge">// Admin Lock Enabled</div>
         <h3>Unlock Topology Editor</h3>
         <p>This self-hosted instance is protected by <code>ADMIN_PASSWORD</code>. Sign in to edit nodes or run LAN scans.</p>
-        <input class="adm-input" type="password" name="password" placeholder="Admin password" required autofocus>
+        <input class="adm-input" type="password" name="password" placeholder="Admin password" autocomplete="current-password" required autofocus>
         <button class="btn-primary" type="submit">Unlock Admin Panel</button>
       </form>`;
     body.querySelector('#adm-login').addEventListener('submit', async (e) => {
@@ -555,8 +567,7 @@ export class AdminEditor {
       const fd = new FormData(e.target);
       const next = clone(topo);
       const name = String(fd.get('name')).trim();
-      let id = existing?.id || slugify(name, 'svc');
-      if (isNew && next.services.some((s) => s.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const id = existing?.id || uniqueNodeId(next, slugify(name, 'svc'));
       let groupId = fd.get('group');
       if (groupId === '__standalone__') {
         const existingStandalone = next.groups.find((g) => g.kind === 'standalone');
@@ -738,8 +749,7 @@ export class AdminEditor {
       const fd = new FormData(e.target);
       const next = clone(topo);
       const name = String(fd.get('name')).trim();
-      let id = g?.id || slugify(name, 'hub');
-      if (isNew && next.groups.some((x) => x.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const id = g?.id || uniqueNodeId(next, slugify(name, 'hub'));
       const item = {
         id,
         name,
