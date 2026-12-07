@@ -339,6 +339,15 @@ export class AdminEditor {
       ...(!standaloneGroup ? [{ value: '__standalone__', label: 'Standalone Hosts (standalone)' }] : []),
     ];
 
+    const customIcons = [];
+    const seenCustom = new Set();
+    for (const s of topo.services) {
+      if (s.iconUrl && s.iconUrl.startsWith('data:image/') && !seenCustom.has(s.iconUrl)) {
+        seenCustom.add(s.iconUrl);
+        customIcons.push({ label: `Uploaded: ${s.name}`, url: s.iconUrl });
+      }
+    }
+
     const parentOptions = [
       ...topo.virtualNodes.map((v) => ({ id: v.id, label: `WAN · ${v.name}` })),
       ...topo.groups.filter((g) => g.kind === 'zone' && g.showHub !== false).map((g) => ({ id: g.id, label: `Hub · ${g.name}` })),
@@ -391,6 +400,11 @@ export class AdminEditor {
           <a class="dc-btn" href="https://thesvg.org/" target="_blank" rel="noopener" title="Browse thousands more SVG icons">thesvg.org ↗</a>
         </div>
         <div class="adm-icons" id="icon-grid">
+          ${customIcons
+            .map(
+              (ic) => `<button type="button" class="adm-icon-pick is-custom" data-icon="${esc(ic.url)}" data-label="${esc(ic.label.toLowerCase())}" title="${esc(ic.label)}"><img src="${esc(ic.url)}" alt=""></button>`
+            )
+            .join('')}
           ${ICON_PRESETS.map(
             (ic) => `<button type="button" class="adm-icon-pick" data-icon="${esc(ic.url)}" data-label="${esc(ic.label.toLowerCase())}" title="${esc(ic.label)}"><img src="${esc(ic.url)}" alt="" loading="lazy"></button>`
           ).join('')}
