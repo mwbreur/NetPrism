@@ -386,6 +386,18 @@ kbd {
   .hud-counts, .brand-text { display: none; }
   .help { display: none; }
 }
+@media (max-width: 720px) {
+  .detail-card {
+    width: calc(100vw - 20px);
+    height: calc(100vh - 104px);
+    border-radius: 18px;
+  }
+  .dc-head { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .dc-title h2 { font-size: 16px; }
+  .detail-card .ip-chip, .dc-max { display: none; }
+  .dc-details { padding: 14px; }
+  .dc-stats { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -642,11 +642,12 @@ async function main() {
       finishActiveDrag();
       return;
     }
-    if (!downInfo || e.button !== 0) return;
+    if (!downInfo || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const moved = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y);
-    const quick = performance.now() - downInfo.t < 450;
+    const maxMove = e.pointerType === 'touch' ? 24 : 8;
+    const quick = performance.now() - downInfo.t < 500;
     downInfo = null;
-    if (moved > 6 || !quick) return;
+    if (moved > maxMove || !quick) return;
     setPointer(e);
     const p = pick();
     if (p) focusService(p.service.id);
@@ -735,8 +736,10 @@ async function main() {
 
     if (focused && !nav.tween) {
       const d = camera.position.distanceTo(focused.group.position);
-      if (!detail.mounted && d < RENDER_CONFIG.lodMountDistance) detail.mount(focused);
-      else if (detail.mounted && d > RENDER_CONFIG.lodUnmountDistance) exitFocus(false);
+      const mountDist = Math.max(RENDER_CONFIG.lodMountDistance, focusDistance() + 1.2);
+      const unmountDist = Math.max(RENDER_CONFIG.lodUnmountDistance, focusDistance() + 4.5);
+      if (!detail.mounted && d < mountDist) detail.mount(focused);
+      else if (detail.mounted && d > unmountDist) exitFocus(false);
     }
 
     renderer.render(scene, camera);
