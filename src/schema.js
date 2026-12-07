@@ -26,9 +26,40 @@ function isSafeUrl(u) {
   }
 }
 
-function isSafeIconUrl(u) {
+const SAFE_DATA_IMAGE = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const MAX_DATA_ICON_LEN = 128 * 1024;
+const UNSAFE_SVG_PATTERN = /<script\b|<foreignObject\b|\bon[a-z]+\s*=|javascript:/i;
+
+function decodeBase64Utf8(b64) {
+  if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('utf8');
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+export function sanitizeSvg(raw) {
+  return String(raw || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+}
+
+export function isSafeIconUrl(u) {
   if (u === '' || u === undefined) return true;
   if (typeof u !== 'string') return false;
+  if (/^data:/i.test(u)) {
+    if (u.length > MAX_DATA_ICON_LEN || !SAFE_DATA_IMAGE.test(u)) return false;
+    if (/^data:image\/svg\+xml;base64,/i.test(u)) {
+      try {
+        const svg = decodeBase64Utf8(u.slice('data:image/svg+xml;base64,'.length));
+        if (!/<svg\b/i.test(svg) || UNSAFE_SVG_PATTERN.test(svg)) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
   if (/^https?:\/\//i.test(u)) return isSafeUrl(u);
   // Allow clean relative paths under icons/ or ./icons/ (no traversal, no javascript:)
   return !u.includes('..') && !/^[a-z]+:/i.test(u);

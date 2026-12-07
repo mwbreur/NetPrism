@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TopologyHistory } from '../src/history.js';
 import { TelemetryPoller } from '../src/telemetry-poller.js';
 import { snapCoord } from '../src/layout.js';
+import { isSafeIconUrl, sanitizeSvg } from '../src/schema.js';
 
 test('snapCoord snaps to 2-unit grid by default and allows continuous free placement when Alt is held', () => {
   assert.equal(snapCoord(3.14, false), 4);
@@ -132,4 +133,27 @@ test('TelemetryPoller drops stale responses from an older generation after resta
   poller.stop();
 
   assert.deepEqual(applied, [{ hubNew: { cpu: 42 } }]);
+});
+
+test('isSafeIconUrl allows sanitized uploaded data:image icons and rejects unsafe payloads', () => {
+  const cleanSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
+  const cleanSvgData = `data:image/svg+xml;base64,${Buffer.from(cleanSvg).toString('base64')}`;
+  const cleanPngData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  assert.equal(isSafeIconUrl(cleanSvgData), true);
+  assert.equal(isSafeIconUrl(cleanPngData), true);
+
+  // Reject XSS in SVG data URI
+  const xssSvg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>';
+  const xssSvgData = `data:image/svg+xml;base64,${Buffer.from(xssSvg).toString('base64')}`;
+  assert.equal(isSafeIconUrl(xssSvgData), false);
+
+  // sanitizeSvg strips scripts and inline event handlers
+  const sanitized = sanitizeSvg(xssSvg);
+  const sanitizedData = `data:image/svg+xml;base64,${Buffer.from(sanitized).toString('base64')}`;
+  assert.equal(isSafeIconUrl(sanitizedData), true);
+
+  // Reject non-image data URIs and oversized payloads
+  assert.equal(isSafeIconUrl('data:text/html;base64,PHNjcmlwdD4='), false);
+  assert.equal(isSafeIconUrl(`data:image/png;base64,${'A'.repeat(130 * 1024)}`), false);
 });

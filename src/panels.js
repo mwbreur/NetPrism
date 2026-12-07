@@ -23,7 +23,7 @@ export function loadIcon(url) {
   if (iconCache.has(url)) return iconCache.get(url);
   const p = new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous'; // keeps canvases untainted (fails cleanly without CORS)
+    if (!url.startsWith('data:')) img.crossOrigin = 'anonymous'; // keeps canvases untainted (fails cleanly without CORS)
     img.decoding = 'async';
     img.onload = () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {

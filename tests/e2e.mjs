@@ -75,6 +75,17 @@ try {
   const statusVisible = await page.locator('#icon-status').isVisible();
   assert.equal(statusVisible, true, 'Icon status warning should appear for broken icon URL');
 
+  // Test local SVG upload (zero CORS) clears the fallback warning, then switch back to test broken row fallback
+  await page.setInputFiles('#icon-upload', {
+    name: 'custom.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#22d3ee"/></svg>'),
+  });
+  await page.waitForFunction(() => document.getElementById('icon-input')?.value.startsWith('data:image/svg+xml;base64,'));
+  await page.waitForFunction(() => !document.getElementById('icon-preview')?.classList.contains('is-fallback'));
+  await page.fill('#icon-input', `${baseUrl}/nonexistent-icon.svg`);
+  await page.waitForSelector('#icon-preview.is-fallback', { timeout: 5000 });
+
   await page.locator('#svc-form button[type="submit"]').click({ force: true, timeout: 10000 });
   await page.waitForSelector('.adm-row:has-text("E2E Broken Icon Node")');
 

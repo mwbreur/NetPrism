@@ -1,5 +1,6 @@
 import { ICON_PRESETS, NODE_ROLES, GROUP_KINDS } from './config.js';
 import { slugify, normalizeTopology } from './store.js';
+import { sanitizeSvg } from './schema.js';
 
 const COLOR_PRESETS = ['#22d3ee', '#34d399', '#67e8f9', '#fbbf24', '#a78bfa', '#f472b6', '#60a5fa', '#f87171'];
 
@@ -355,6 +356,8 @@ export class AdminEditor {
         <div class="adm-icon-bar">
           <input class="adm-input" type="text" id="icon-filter" placeholder="Filter ${ICON_PRESETS.length} brand icons or type any thesvg.org slug…">
           <button class="dc-btn" type="button" id="btn-use-thesvg" title="Load https://thesvg.org/icons/<slug>/default.svg">Use slug</button>
+          <button class="dc-btn" type="button" id="btn-upload-icon" title="Upload a local SVG, PNG, WebP, or JPG icon (zero CORS)">⬆ Upload</button>
+          <input type="file" id="icon-upload" accept=".svg,.png,.webp,.jpg,.jpeg,image/svg+xml,image/png,image/webp,image/jpeg" hidden>
           <a class="dc-btn" href="https://thesvg.org/" target="_blank" rel="noopener" title="Browse thousands more SVG icons">thesvg.org ↗</a>
         </div>
         <div class="adm-icons" id="icon-grid">
@@ -415,7 +418,7 @@ export class AdminEditor {
         return;
       }
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (!url.startsWith('data:')) img.crossOrigin = 'anonymous';
       img.onload = () => {
         if (seq !== previewSeq) return;
         if (img.naturalWidth > 0) {
@@ -463,6 +466,52 @@ export class AdminEditor {
       iconInput.value = `https://thesvg.org/icons/${slug}/default.svg`;
       updateIconPreview();
       this.onNotify?.(`Set icon to thesvg.org/${slug}`, 'info');
+    });
+    const iconUploadInput = body.querySelector('#icon-upload');
+    body.querySelector('#btn-upload-icon')?.addEventListener('click', () => iconUploadInput?.click());
+    iconUploadInput?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        let dataUrl;
+        const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+        if (isSvg) {
+          const clean = sanitizeSvg(await file.text()).trim();
+          if (!/<svg\b/i.test(clean)) throw new Error('File is not a valid SVG');
+          const bytes = new TextEncoder().encode(clean);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          dataUrl = `data:image/svg+xml;base64,${btoa(bin)}`;
+          if (dataUrl.length > 128 * 1024) throw new Error('SVG icon is too large (max ~96 KB)');
+        } else {
+          const objUrl = URL.createObjectURL(file);
+          try {
+            const img = await new Promise((resolve, reject) => {
+              const el = new Image();
+              el.onload = () => (el.naturalWidth > 0 ? resolve(el) : reject(new Error('Invalid image')));
+              el.onerror = () => reject(new Error('Could not decode image'));
+              el.src = objUrl;
+            });
+            const maxDim = 128;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            dataUrl = canvas.toDataURL('image/png');
+          } finally {
+            URL.revokeObjectURL(objUrl);
+          }
+        }
+        iconInput.value = dataUrl;
+        updateIconPreview();
+        this.onNotify?.(`Uploaded icon: ${file.name}`, 'ok');
+      } catch (err) {
+        this.onNotify?.(`Icon upload failed: ${err.message}`, 'danger');
+      }
     });
     body.querySelector('#svc-form').addEventListener('submit', (e) => {
       e.preventDefault();
