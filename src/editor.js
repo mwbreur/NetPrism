@@ -932,6 +932,8 @@ export class AdminEditor {
   _renderSettings(body) {
     const topo = this.store.topology;
     const sc = topo.statusConfig;
+    const hubGroups = topo.groups.filter((g) => g.kind === 'zone' && g.showHub !== false);
+    const currentLocalHub = hubGroups.find((g) => g.telemetryUrl === 'local')?.id || '';
     body.innerHTML = `
       <form class="adm-form" id="settings-form">
         <h3>Portal Branding</h3>
@@ -958,6 +960,24 @@ export class AdminEditor {
         <label>Uptime Kuma Base URL ${this.store.mode === 'server' ? '<small>(auto-proxied via Docker backend — zero CORS!)</small>' : ''}
           <input class="adm-input" name="kumaBaseUrl" value="${esc(sc.kumaBaseUrl)}" placeholder="https://status.example.com">
         </label>
+
+        <h3>Host Telemetry (CPU / RAM / Temp)</h3>
+        <div class="adm-field"><span class="adm-lbl">Local Host Hub (stream real metrics from the server running NetPrism)</span>
+          ${customSelect(
+            'localTelemetryHub',
+            [{ value: '', label: '(None — simulated)' }, ...hubGroups.map((g) => ({ value: g.id, label: `${g.name}${g.ip ? ` · ${g.ip}` : ''}` }))],
+            currentLocalHub
+          )}
+        </div>
+        <div class="adm-hint-box">
+          <b>How <code>· LIVE</code> vs <code>· SIM</code> works:</b>
+          <ul>
+            <li>Hubs without a telemetry source display simulated bars (<code>· SIM</code>).</li>
+            <li><b>This host:</b> Select a hub above (or set <code>local</code> in <b>Hubs &amp; Zones → Edit</b>) to stream real CPU, RAM &amp; Temp in Docker mode.</li>
+            <li><b>Remote hosts:</b> Run <a href="https://nicolargo.github.io/glances/" target="_blank" rel="noopener">Glances</a> and set a hub's <i>Live Telemetry Source</i> to <code>http://&lt;ip&gt;:61208/api/4/quicklook</code> (allowlist the host via <code>TELEMETRY_ALLOWED_HOSTS</code>).</li>
+            <li><b>Privacy:</b> Live telemetry requires Admin unlock by default; set <code>PUBLIC_TELEMETRY=true</code> in Docker to show <code>· LIVE</code> gauges to all viewers.</li>
+          </ul>
+        </div>
         <div class="adm-form-foot">
           <button class="btn-primary" type="submit">Save Settings</button>
         </div>
@@ -981,6 +1001,11 @@ export class AdminEditor {
       next.statusConfig.mode = fd.get('mode');
       next.statusConfig.statusPageSlug = String(fd.get('statusPageSlug') || 'homelab').trim();
       next.statusConfig.kumaBaseUrl = String(fd.get('kumaBaseUrl') || '').trim();
+      const localHub = String(fd.get('localTelemetryHub') || '');
+      for (const grp of next.groups) {
+        if (grp.id === localHub) grp.telemetryUrl = 'local';
+        else if (grp.telemetryUrl === 'local') delete grp.telemetryUrl;
+      }
       this._commit(next, 'Settings saved');
     });
 

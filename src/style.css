@@ -500,6 +500,13 @@ kbd {
 }
 .adm-callout h3, .adm-auth h3 { font-family: 'Orbitron', monospace; font-size: 15px; color: #fff; }
 .adm-callout p, .adm-auth p { font-size: 14.5px; color: var(--text-dim); line-height: 1.5; max-width: 420px; }
+.adm-hint-box {
+  padding: 10px 13px; border-radius: 12px; font-size: 13px; line-height: 1.45; color: var(--text-dim);
+  background: rgba(34, 211, 238, 0.05); border: 1px solid rgba(34, 211, 238, 0.18);
+}
+.adm-hint-box b { color: var(--text); }
+.adm-hint-box ul { margin: 6px 0 0 16px; display: flex; flex-direction: column; gap: 4px; }
+.adm-hint-box a { color: var(--cyan-bright); text-decoration: underline; }
 .adm-code {
   width: 100%; padding: 10px 14px; border-radius: 10px; font: 600 13px monospace; color: var(--emerald);
   background: rgba(5, 7, 15, 0.9); border: 1px solid rgba(52, 211, 153, 0.3); text-align: left;
