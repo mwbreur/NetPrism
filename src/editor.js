@@ -104,10 +104,12 @@ export class AdminEditor {
       if (opt) {
         e.preventDefault();
         const wrap = opt.closest('[data-select]');
-        wrap.querySelector('input[type="hidden"]').value = opt.dataset.selectVal;
+        const hidden = wrap.querySelector('input[type="hidden"]');
+        hidden.value = opt.dataset.selectVal;
         wrap.querySelector('[data-select-label]').textContent = opt.textContent;
         wrap.querySelectorAll('[data-select-val]').forEach((b) => b.classList.toggle('is-active', b === opt));
         wrap.classList.remove('is-open');
+        hidden.dispatchEvent(new Event('change', { bubbles: true }));
         return;
       }
       const toggle = e.target.closest('[data-select-toggle]');
@@ -249,6 +251,7 @@ export class AdminEditor {
           <button class="dc-btn" type="button" data-add="modem">+ Modem</button>
           <button class="dc-btn" type="button" data-add="router">+ Router</button>
           <button class="dc-btn" type="button" data-add="switch">+ Switch</button>
+          <button class="dc-btn" type="button" data-add="host" title="Add a standalone server / NAS / PC">+ Host</button>
           <button class="dc-btn primary" type="button" data-add="service">+ Service</button>
         </div>
       </div>
@@ -305,9 +308,24 @@ export class AdminEditor {
     const isNew = this.editingServiceId === '__new__';
     const existing = isNew ? null : topo.services.find((s) => s.id === this.editingServiceId);
     const role = existing?.role || this.newRole || 'service';
-    const defaultGroup = existing?.group || (['modem', 'router', 'switch'].includes(role) ? topo.groups[0]?.id : topo.groups[1]?.id || topo.groups[0]?.id || 'core');
-    const defaultParent = existing?.parentNode || (role === 'modem' ? 'wan' : defaultGroup);
+    const standaloneGroup = topo.groups.find((g) => g.kind === 'standalone');
+    const switchOrRouter =
+      topo.services.find((s) => s.role === 'switch')?.id || topo.services.find((s) => s.role === 'router')?.id || 'wan';
+    const defaultGroup =
+      existing?.group ||
+      (role === 'host'
+        ? standaloneGroup?.id || '__standalone__'
+        : ['modem', 'router', 'switch'].includes(role)
+          ? topo.groups[0]?.id || 'core'
+          : topo.groups.find((g) => g.kind === 'zone' && g.showHub !== false)?.id || topo.groups[1]?.id || topo.groups[0]?.id || 'core');
+    const isDefaultStandalone = defaultGroup === '__standalone__' || standaloneGroup?.id === defaultGroup;
+    const defaultParent = existing?.parentNode || (role === 'modem' ? 'wan' : isDefaultStandalone ? switchOrRouter : defaultGroup);
     const pos = existing?.position || ['', '', ''];
+
+    const groupOptions = [
+      ...topo.groups.map((g) => ({ value: g.id, label: `${g.name} (${g.kind})` })),
+      ...(!standaloneGroup ? [{ value: '__standalone__', label: 'Standalone Hosts (standalone)' }] : []),
+    ];
 
     const parentOptions = [
       ...topo.virtualNodes.map((v) => ({ id: v.id, label: `WAN · ${v.name}` })),
@@ -325,7 +343,7 @@ export class AdminEditor {
         <div class="adm-grid2">
           <label>Name<input class="adm-input" name="name" required value="${esc(existing?.name || '')}" placeholder="e.g. Proxmox VE"></label>
           <div class="adm-field"><span class="adm-lbl">Role</span>
-            ${customSelect('role', NODE_ROLES.map((r) => ({ value: r.id, label: r.label })), role)}
+            ${customSelect('role', NODE_ROLES.map((r) => ({ value: r.id, label: r.label })), role, 'svc-role')}
           </div>
         </div>
 
@@ -336,10 +354,10 @@ export class AdminEditor {
 
         <div class="adm-grid2">
           <div class="adm-field"><span class="adm-lbl">Host Hub / Zone</span>
-            ${customSelect('group', topo.groups.map((g) => ({ value: g.id, label: `${g.name} (${g.kind})` })), defaultGroup)}
+            ${customSelect('group', groupOptions, defaultGroup, 'svc-group')}
           </div>
           <div class="adm-field"><span class="adm-lbl">Parent Uplink (traffic cable)</span>
-            ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], defaultParent)}
+            ${customSelect('parentNode', [{ value: '', label: '(None)' }, ...parentOptions.map((o) => ({ value: o.id, label: o.label }))], defaultParent, 'svc-parent')}
           </div>
         </div>
 
@@ -513,6 +531,25 @@ export class AdminEditor {
         this.onNotify?.(`Icon upload failed: ${err.message}`, 'danger');
       }
     });
+    const setCustomSelect = (id, val) => {
+      const hidden = body.querySelector(`#${id}`);
+      const wrap = hidden?.closest('[data-select]');
+      const opt = wrap?.querySelector(`[data-select-val="${CSS.escape(String(val))}"]`);
+      if (!hidden || !wrap || !opt) return;
+      hidden.value = opt.dataset.selectVal;
+      wrap.querySelector('[data-select-label]').textContent = opt.textContent;
+      wrap.querySelectorAll('[data-select-val]').forEach((b) => b.classList.toggle('is-active', b === opt));
+    };
+
+    if (isNew) {
+      body.querySelector('#svc-role')?.addEventListener('change', (e) => {
+        if (e.target.value === 'host') {
+          setCustomSelect('svc-group', standaloneGroup?.id || '__standalone__');
+          setCustomSelect('svc-parent', switchOrRouter);
+        }
+      });
+    }
+
     body.querySelector('#svc-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -520,6 +557,25 @@ export class AdminEditor {
       const name = String(fd.get('name')).trim();
       let id = existing?.id || slugify(name, 'svc');
       if (isNew && next.services.some((s) => s.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      let groupId = fd.get('group');
+      if (groupId === '__standalone__') {
+        const existingStandalone = next.groups.find((g) => g.kind === 'standalone');
+        if (existingStandalone) {
+          groupId = existingStandalone.id;
+        } else {
+          let sgId = 'lan';
+          if (next.groups.some((g) => g.id === sgId)) sgId = `standalone-${Math.random().toString(36).slice(2, 5)}`;
+          next.groups.push({
+            id: sgId,
+            name: 'Standalone Hosts',
+            ip: 'LAN',
+            kind: 'standalone',
+            center: [0, 0, 21],
+            color: '#67e8f9',
+          });
+          groupId = sgId;
+        }
+      }
       const rawEp = String(fd.get('statusEndpoint') || '').trim();
       const statusEndpoint = /^\d+$/.test(rawEp) ? Number(rawEp) : rawEp || undefined;
       const item = {
@@ -530,7 +586,7 @@ export class AdminEditor {
         url: String(fd.get('url') || '').trim() || `http://${String(fd.get('ip') || '').trim()}`,
         iconUrl: String(fd.get('iconUrl') || '').trim(),
         description: String(fd.get('description') || '').trim(),
-        group: fd.get('group'),
+        group: groupId,
         parentNode: fd.get('parentNode') || undefined,
         ...(statusEndpoint !== undefined ? { statusEndpoint } : {}),
         ...(parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) ? { position: parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) } : {}),
