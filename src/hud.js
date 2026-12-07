@@ -9,10 +9,12 @@ const esc = (s) =>
  *  Top navigation HUD
  * ========================================================================== */
 export class TopBar {
-  constructor(root, { groups, onService, onGroup, onOverview, onToggleMode, onOpenAdmin }) {
+  constructor(root, { groups, onService, onGroup, onOverview, onToggleMode, onOpenAdmin, onFilterStatus }) {
     this.root = root;
     this.onService = onService;
     this.onGroup = onGroup;
+    this.onFilterStatus = onFilterStatus;
+    this.statusFilter = null;
     this.chips = new Map();
     this.groupEls = new Map();
     this.serviceToGroup = new Map();
@@ -40,6 +42,21 @@ export class TopBar {
     );
     this.sourceEl = root.querySelector('#hud-source');
     this.countEl = root.querySelector('#hud-counts');
+    this.countEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      const st = btn.dataset.filter;
+      this.statusFilter = this.statusFilter === st ? null : st;
+      this.countEl.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('is-active', b.dataset.filter === this.statusFilter));
+      this.onFilterStatus?.(this.statusFilter);
+    });
+  }
+
+  clearStatusFilter() {
+    if (!this.statusFilter) return;
+    this.statusFilter = null;
+    this.countEl.querySelectorAll('[data-filter]').forEach((b) => b.classList.remove('is-active'));
+    this.onFilterStatus?.(null);
   }
 
   setExpandedGroup(groupId) {
@@ -135,6 +152,10 @@ export class TopBar {
       wrap.style.setProperty('--gdot', STATE_COLORS[worst]);
     }
     const src = statusService.source;
+    const isOff = src === 'off';
+    this.sourceEl.hidden = isOff;
+    this.countEl.hidden = isOff;
+    if (isOff) return;
     const label =
       src === 'kuma' ? 'Kuma live' : src === 'simulated' ? 'Simulated' : src === 'kuma-offline' ? 'Kuma offline' : 'Connecting';
     this.sourceEl.dataset.src = src;
@@ -144,9 +165,10 @@ export class TopBar {
         ? `Live data from Uptime Kuma · updated ${statusService.lastUpdate?.toLocaleTimeString() ?? ''}`
         : `Uptime Kuma unreachable (${statusService.lastError || 'n/a'}) — showing simulated health data`;
     const c = statusService.summary();
-    this.countEl.innerHTML = `<b class="up">${c.up}</b><span>up</span>${
-      c.degraded ? `<b class="deg">${c.degraded}</b><span>slow</span>` : ''
-    }${c.down ? `<b class="down">${c.down}</b><span>down</span>` : ''}`;
+    const f = this.statusFilter;
+    this.countEl.innerHTML = `<button type="button" class="hc-btn ${f === 'up' ? 'is-active' : ''}" data-filter="up" title="Spotlight healthy nodes"><b class="up">${c.up}</b><span>up</span></button>${
+      c.degraded ? `<button type="button" class="hc-btn ${f === 'degraded' ? 'is-active' : ''}" data-filter="degraded" title="Spotlight slow/degraded nodes"><b class="deg">${c.degraded}</b><span>slow</span></button>` : ''
+    }${c.down ? `<button type="button" class="hc-btn ${f === 'down' ? 'is-active' : ''}" data-filter="down" title="Spotlight offline nodes"><b class="down">${c.down}</b><span>down</span></button>` : ''}`;
   }
 }
 

@@ -84,6 +84,22 @@ async function main() {
   });
   detail.setSize(window.innerWidth, window.innerHeight);
 
+  let activeStatusFilter = null;
+  function applyStatusFilter(filterState) {
+    activeStatusFilter = filterState || null;
+    for (const [id, panel] of panels) {
+      const st = statusService?.get(id)?.state || 'unknown';
+      panel.setDimmed(Boolean(activeStatusFilter) && st !== activeStatusFilter);
+    }
+  }
+
+  function flyToBookmark(bm, label = '') {
+    if (!bm?.position || !bm?.target) return;
+    exitFocus(false);
+    nav.flyTo(new THREE.Vector3(...bm.position), new THREE.Vector3(...bm.target), 1.2);
+    if (label) toast(toasts, label, bm.name, 'info');
+  }
+
   const topbar = new TopBar(hud, {
     groups: [],
     onService: (id) => focusService(id),
@@ -91,6 +107,7 @@ async function main() {
     onOverview: () => overview(),
     onToggleMode: () => nav.toggleMode(),
     onOpenAdmin: () => admin.toggle(),
+    onFilterStatus: (st) => applyStatusFilter(st),
   });
   topbar.setMode(nav.mode);
   nav.on('modechange', (m) => {
@@ -164,6 +181,15 @@ async function main() {
     onRedo: () => performRedo(),
     onNotify: (msg, kind = 'info') => toast(toasts, 'Admin', msg, kind),
     onStartMove: () => setMoveMode(true),
+    getKumaMonitors: () => statusService?.kumaMonitors || [],
+    getCameraPose: () => {
+      const p = nav.snapshot();
+      return {
+        position: [p.position.x, p.position.y, p.position.z],
+        target: [p.target.x, p.target.y, p.target.z],
+      };
+    },
+    onFlyBookmark: (bm) => flyToBookmark(bm, 'Camera View'),
   });
 
   const palette = new QuickPalette(document.getElementById('palette-root'), {
@@ -309,6 +335,7 @@ async function main() {
         zones.setAlert(g.id, list.length ? Math.min(1, (down + deg * 0.4) / Math.max(1, list.length * 0.5)) : 0);
       }
       topbar.updateStatus(svc);
+      if (activeStatusFilter) applyStatusFilter(activeStatusFilter);
       detail.refresh();
       firstStatus = false;
     });
@@ -647,7 +674,12 @@ async function main() {
       if (palette.isOpen) palette.close();
       else if (admin.isOpen) admin.close();
       else if (moveMode) setMoveMode(false);
+      else if (activeStatusFilter) topbar.clearStatusFilter();
       else if (focused) exitFocus(true);
+    } else if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !admin.isOpen && !palette.isOpen) {
+      const idx = Number(e.key) - 1;
+      const bm = store.topology?.meta?.bookmarks?.[idx];
+      if (bm) flyToBookmark(bm, `View ${e.key}`);
     } else if (e.key === '/') {
       e.preventDefault();
       palette.open();

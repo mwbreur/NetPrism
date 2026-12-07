@@ -159,6 +159,7 @@ export class ServicePanel {
     this.hovered = false;
     this.status = { state: 'unknown', latency: null, history: [] };
     this.haloColor = new THREE.Color(STATE_COLORS.unknown);
+    this.dimmed = false;
     this.icon = null;
     this.iconFailed = false;
     loadIcon(service.iconUrl)
@@ -186,6 +187,10 @@ export class ServicePanel {
     this.draw();
   }
 
+  setDimmed(dimmed) {
+    this.dimmed = Boolean(dimmed);
+  }
+
   /** Normal the card currently faces (world space). */
   getNormal(out = new THREE.Vector3()) {
     return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
@@ -208,8 +213,12 @@ export class ServicePanel {
 
     const st = this.status.state;
     const pulse = st === 'down' ? 0.55 + 0.45 * Math.sin(t * 5) : st === 'degraded' ? 0.75 + 0.25 * Math.sin(t * 2.5) : 0.85;
+    const targetOp = this.dimmed ? 0.18 : 1;
+    if (this.mesh?.material) {
+      this.mesh.material.opacity += (targetOp - this.mesh.material.opacity) * Math.min(1, dt * 10);
+    }
     this.haloMat.color.lerp(this.haloColor, Math.min(1, dt * 4));
-    this.haloMat.opacity = (0.32 + this.hover * 0.35) * pulse + (st === 'down' ? 0.25 : 0);
+    this.haloMat.opacity = ((0.32 + this.hover * 0.35) * pulse + (st === 'down' ? 0.25 : 0)) * (this.dimmed ? 0.15 : 1);
   }
 
   /* -------------------------------------------------------------- drawing */

@@ -4,6 +4,7 @@ import { TopologyHistory } from '../src/history.js';
 import { TelemetryPoller } from '../src/telemetry-poller.js';
 import { snapCoord } from '../src/layout.js';
 import { isSafeIconUrl, sanitizeSvg, validateTopology } from '../src/schema.js';
+import { matchKumaMonitor } from '../src/status.js';
 
 test('snapCoord snaps to 2-unit grid by default and allows continuous free placement when Alt is held', () => {
   assert.equal(snapCoord(3.14, false), 4);
@@ -172,4 +173,34 @@ test('validateTopology accepts valid meta.cardScale and service.cardScale and re
 
   const bad = validateTopology({ ...base, meta: { ...base.meta, cardScale: 500 } });
   assert.equal(bad.ok, false);
+});
+
+test('matchKumaMonitor trims whitespace, matches case-insensitively, and supports numeric IDs', () => {
+  const monitors = [
+    { id: 1, name: 'Portainer ' },
+    { id: 2, name: 'Home assistant' },
+    { id: 3, name: 'Juniper switch' },
+  ];
+  assert.equal(matchKumaMonitor(monitors, { name: 'Portainer' })?.id, 1);
+  assert.equal(matchKumaMonitor(monitors, { name: 'Home Assistant' })?.id, 2);
+  assert.equal(matchKumaMonitor(monitors, { name: 'Core Switch', statusEndpoint: 3 })?.id, 3);
+  assert.equal(matchKumaMonitor(monitors, { name: 'Unknown App' }), null);
+});
+
+test('validateTopology supports statusConfig.mode off and meta.bookmarks', () => {
+  const res = validateTopology({
+    meta: {
+      title: 'NetPrism',
+      subtitle: '3D',
+      bookmarks: [{ name: 'TrueNAS Rack', position: [10, 12, 20], target: [10, 2, 0] }],
+    },
+    virtualNodes: [],
+    groups: [{ id: 'g1', name: 'G1', kind: 'zone', center: [0, 0, 0] }],
+    services: [{ id: 's1', name: 'S1', group: 'g1' }],
+    statusConfig: { mode: 'off' },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.topology.statusConfig.mode, 'off');
+  assert.equal(res.topology.meta.bookmarks.length, 1);
+  assert.equal(res.topology.meta.bookmarks[0].name, 'TrueNAS Rack');
 });

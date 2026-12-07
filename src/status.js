@@ -53,11 +53,31 @@ async function probeUrl(url, timeoutMs) {
   }
 }
 
+export function matchKumaMonitor(monitors, svc) {
+  if (!Array.isArray(monitors) || !monitors.length || !svc) return null;
+  const ep = svc.statusEndpoint;
+  if (typeof ep === 'number' || /^\d+$/.test(String(ep ?? ''))) {
+    return monitors.find((m) => m.id === Number(ep)) || null;
+  }
+  const norm = (v) => String(v ?? '').trim().toLowerCase();
+  const needle = norm(typeof ep === 'string' && ep.trim() && !/^https?:/i.test(ep) ? ep : svc.name);
+  if (!needle) return null;
+  return (
+    monitors.find((m) => norm(m.name) === needle) ||
+    monitors.find((m) => {
+      const mn = norm(m.name);
+      return mn && (mn.includes(needle) || needle.includes(mn));
+    }) ||
+    null
+  );
+}
+
 export class StatusService {
   constructor(services, config) {
     this.services = services;
     this.config = config;
-    this.source = 'init'; // 'kuma' | 'simulated' | 'init'
+    this.source = 'init'; // 'kuma' | 'simulated' | 'off' | 'init'
+    this.kumaMonitors = [];
     this.lastError = null;
     this.lastUpdate = null;
     this.listeners = new Set();
@@ -91,6 +111,16 @@ export class StatusService {
 
   start() {
     const { mode, pollIntervalMs } = this.config;
+    if (mode === 'off') {
+      this.source = 'off';
+      this.lastError = null;
+      for (const svc of this.services) {
+        this._set(svc.id, { state: STATE.UP, latency: null, uptime24: null, message: 'Health checks disabled', source: 'off', history: [] });
+      }
+      this.lastUpdate = new Date();
+      this._emit();
+      return;
+    }
     const tick = () => this.refresh();
     tick();
     this._timers.push(setInterval(tick, mode === 'simulated' ? 6000 : pollIntervalMs));
@@ -113,6 +143,11 @@ export class StatusService {
 
   async refresh() {
     const { mode } = this.config;
+    if (mode === 'off') {
+      this.source = 'off';
+      this._emit();
+      return;
+    }
     let kuma = null;
     if (mode !== 'simulated') {
       try {
@@ -172,19 +207,12 @@ export class StatusService {
     const monitors = [];
     for (const g of page.publicGroupList || []) for (const m of g.monitorList || []) monitors.push(m);
     if (!monitors.length) throw new Error('Status page has no monitors');
+    this.kumaMonitors = monitors.map((m) => ({ id: m.id, name: String(m.name || '').trim() }));
     return { monitors, heartbeatList: beats.heartbeatList || {}, uptimeList: beats.uptimeList || {}, latency };
   }
 
   _matchMonitor(kuma, svc) {
-    const ep = svc.statusEndpoint;
-    if (typeof ep === 'number' || /^\d+$/.test(String(ep ?? ''))) {
-      return kuma.monitors.find((m) => m.id === Number(ep));
-    }
-    const needle = String(typeof ep === 'string' && !/^https?:/i.test(ep) ? ep : svc.name).toLowerCase();
-    return (
-      kuma.monitors.find((m) => m.name.toLowerCase() === needle) ||
-      kuma.monitors.find((m) => m.name.toLowerCase().includes(needle) || needle.includes(m.name.toLowerCase()))
-    );
+    return matchKumaMonitor(kuma.monitors, svc);
   }
 
   _fromKuma(kuma, mon) {

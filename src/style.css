@@ -154,8 +154,16 @@ body.is-focused .radar-wrap:hover { opacity: 1; }
 .header-status[data-src='simulated'] .status-dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: pulse 2s infinite; }
 .header-status[data-src='kuma-offline'] { color: var(--red); border-color: rgba(248, 113, 113, 0.4); }
 .header-status[data-src='kuma-offline'] .status-dot { background: var(--red); }
-.hud-counts { display: flex; align-items: baseline; gap: 4px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); white-space: nowrap; }
-.hud-counts b { font-family: 'Orbitron', monospace; font-size: 14px; margin-left: 6px; }
+.hud-counts { display: flex; align-items: center; gap: 4px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); white-space: nowrap; }
+.hud-counts[hidden], .header-status[hidden] { display: none !important; }
+.hc-btn {
+  display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  border: 1px solid transparent; color: var(--text-dim); font: inherit; text-transform: uppercase; letter-spacing: 0.1em;
+  transition: background 0.15s, border-color 0.15s;
+}
+.hc-btn:hover { background: rgba(34, 211, 238, 0.1); border-color: rgba(34, 211, 238, 0.3); }
+.hc-btn.is-active { background: rgba(34, 211, 238, 0.2); border-color: var(--cyan); color: #fff; }
+.hud-counts b { font-family: 'Orbitron', monospace; font-size: 14px; }
 .hud-counts .up { color: var(--emerald); }
 .hud-counts .deg { color: var(--amber); }
 .hud-counts .down { color: var(--red); }

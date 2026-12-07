@@ -1,6 +1,7 @@
 import { ICON_PRESETS, NODE_ROLES, GROUP_KINDS } from './config.js';
 import { slugify, normalizeTopology } from './store.js';
 import { sanitizeSvg } from './schema.js';
+import { matchKumaMonitor } from './status.js';
 
 const COLOR_PRESETS = ['#22d3ee', '#34d399', '#67e8f9', '#fbbf24', '#a78bfa', '#f472b6', '#60a5fa', '#f87171'];
 
@@ -54,7 +55,7 @@ function parsePos(x, y, z) {
 }
 
 export class AdminEditor {
-  constructor(root, { store, history, onApply, onUndo, onRedo, onNotify, onStartMove }) {
+  constructor(root, { store, history, onApply, onUndo, onRedo, onNotify, onStartMove, getKumaMonitors, getCameraPose, onFlyBookmark }) {
     this.root = root;
     this.store = store;
     this.history = history || null;
@@ -63,9 +64,13 @@ export class AdminEditor {
     this.onRedo = onRedo;
     this.onNotify = onNotify;
     this.onStartMove = onStartMove;
+    this.getKumaMonitors = getKumaMonitors || (() => []);
+    this.getCameraPose = getCameraPose || null;
+    this.onFlyBookmark = onFlyBookmark || null;
     this.tab = 'nodes';
     this.editingServiceId = null; // id or '__new__'
     this.editingGroupId = null; // id or '__new__'
+    this.reassigningGroupId = null;
     this.scanResults = null;
     this.scanning = false;
     this.openState = false;
@@ -255,11 +260,13 @@ export class AdminEditor {
     }
 
     const groupsById = new Map(topo.groups.map((g) => [g.id, g]));
+    const kumaMonitors = this.getKumaMonitors();
     body.innerHTML = `
       <div class="adm-toolbar">
         <span class="adm-count">${topo.services.length} nodes &amp; services</span>
         <div class="adm-quick">
           <button class="dc-btn" type="button" data-act="start-move" title="Drag hubs &amp; nodes on the 3D floor">✥ Move 3D</button>
+          ${kumaMonitors.length ? `<button class="dc-btn" type="button" id="btn-match-kuma" title="Auto-link nodes to live Uptime Kuma monitors (${kumaMonitors.length} found)">⚡ Match Kuma</button>` : ''}
           <button class="dc-btn" type="button" data-add="modem">+ Modem</button>
           <button class="dc-btn" type="button" data-add="router">+ Router</button>
           <button class="dc-btn" type="button" data-add="switch">+ Switch</button>
@@ -280,6 +287,7 @@ export class AdminEditor {
               </div>
               <div class="adm-row-acts">
                 <button class="dc-btn" type="button" data-edit="${esc(s.id)}">Edit</button>
+                <button class="dc-btn" type="button" data-clone="${esc(s.id)}" title="Duplicate node">⧉</button>
                 <button class="dc-btn danger" type="button" data-del="${esc(s.id)}" title="Delete">✕</button>
               </div>
             </div>`;
@@ -293,6 +301,23 @@ export class AdminEditor {
       this.close();
       this.onStartMove?.();
     });
+    body.querySelector('#btn-match-kuma')?.addEventListener('click', () => {
+      const next = clone(topo);
+      let matched = 0;
+      for (const s of next.services) {
+        if (s.statusEndpoint !== undefined && s.statusEndpoint !== '') continue;
+        const mon = matchKumaMonitor(kumaMonitors, s);
+        if (mon) {
+          s.statusEndpoint = mon.id;
+          matched++;
+        }
+      }
+      if (!matched) {
+        this.onNotify?.('All matching nodes are already linked to Uptime Kuma', 'info');
+        return;
+      }
+      this._commit(next, `Linked ${matched} node${matched === 1 ? '' : 's'} to Uptime Kuma`);
+    });
     body.querySelectorAll('[data-add]').forEach((b) =>
       b.addEventListener('click', () => {
         this.newRole = b.dataset.add;
@@ -304,6 +329,21 @@ export class AdminEditor {
       b.addEventListener('click', () => {
         this.editingServiceId = b.dataset.edit;
         this.render();
+      })
+    );
+    body.querySelectorAll('[data-clone]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const src = topo.services.find((s) => s.id === b.dataset.clone);
+        if (!src) return;
+        const next = clone(topo);
+        const copy = clone(src);
+        copy.name = `${src.name} (Copy)`;
+        copy.id = uniqueNodeId(next, slugify(copy.name, 'svc'));
+        if (Array.isArray(copy.position) && copy.position.length === 3) {
+          copy.position = [copy.position[0] + 4, copy.position[1], copy.position[2]];
+        }
+        next.services.push(copy);
+        this._commit(next, `Duplicated ${src.name}`);
       })
     );
     body.querySelectorAll('[data-del]').forEach((b) =>
@@ -411,9 +451,22 @@ export class AdminEditor {
         </div>
 
         <div class="adm-grid2">
-          <label>Uptime Kuma Monitor (ID, name, or <code>self</code>)
-            <input class="adm-input" name="statusEndpoint" value="${esc(existing?.statusEndpoint ?? '')}" placeholder="optional">
-          </label>
+          <div class="adm-field"><span class="adm-lbl">Uptime Kuma Monitor (ID, name, or <code>self</code>)</span>
+            <input class="adm-input" name="statusEndpoint" id="svc-kuma-ep" value="${esc(existing?.statusEndpoint ?? '')}" placeholder="optional">
+            ${
+              this.getKumaMonitors().length
+                ? customSelect(
+                    '',
+                    [
+                      { value: '', label: 'Pick from live Kuma monitors…' },
+                      ...this.getKumaMonitors().map((m) => ({ value: String(m.id), label: `#${m.id} · ${m.name}` })),
+                    ],
+                    '',
+                    'svc-kuma-pick'
+                  )
+                : ''
+            }
+          </div>
           <label>Manual 3D Position (X, Y, Z — blank = auto)
             <div class="adm-xyz">
               <input class="adm-input" name="px" type="number" step="0.5" placeholder="X" value="${esc(pos[0])}">
@@ -583,6 +636,12 @@ export class AdminEditor {
       wrap.querySelectorAll('[data-select-val]').forEach((b) => b.classList.toggle('is-active', b === opt));
     };
 
+    body.querySelector('#svc-kuma-pick')?.addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const ep = body.querySelector('#svc-kuma-ep');
+      if (ep) ep.value = e.target.value;
+    });
+
     if (isNew) {
       body.querySelector('#svc-role')?.addEventListener('change', (e) => {
         if (e.target.value === 'host') {
@@ -663,18 +722,36 @@ export class AdminEditor {
       <div class="adm-list">
         ${topo.groups
           .map((g) => {
-            const count = topo.services.filter((s) => s.group === g.id).length;
+            const members = topo.services.filter((s) => s.group === g.id);
+            const count = members.length;
+            const memberHint =
+              count > 0
+                ? ` (${members.slice(0, 3).map((m) => m.name).join(', ')}${count > 3 ? `, +${count - 3}` : ''})`
+                : '';
+            const otherGroups = topo.groups.filter((o) => o.id !== g.id);
+            const canDelete = count === 0 || otherGroups.length > 0;
+            const isReassigning = this.reassigningGroupId === g.id && count > 0 && otherGroups.length > 0;
             return `
-            <div class="adm-row">
+            <div class="adm-row" style="flex-wrap:wrap;">
               <div class="adm-swatch" style="background:${esc(g.color || '#22d3ee')}"></div>
               <div class="adm-row-main">
                 <b>${esc(g.name)} <span class="adm-tag">${esc(g.kind)}</span></b>
-                <small>${esc(g.ip || '')} · ${count} node${count === 1 ? '' : 's'} · center [${(g.center || [0, 0, 0]).join(', ')}]</small>
+                <small>${esc(g.ip || '')} · ${count} node${count === 1 ? '' : 's'}${esc(memberHint)} · [${(g.center || [0, 0, 0]).join(', ')}]</small>
               </div>
               <div class="adm-row-acts">
                 <button class="dc-btn" type="button" data-edit="${esc(g.id)}">Edit</button>
-                <button class="dc-btn danger" type="button" data-del="${esc(g.id)}" ${count > 0 ? 'disabled title="Move or remove services in this group first"' : ''}>✕</button>
+                <button class="dc-btn danger" type="button" data-del="${esc(g.id)}" ${!canDelete ? 'disabled title="Cannot delete the only group while it still contains nodes"' : count > 0 ? 'title="Reassign nodes &amp; delete group"' : 'title="Delete empty group"'}>✕</button>
               </div>
+              ${
+                isReassigning
+                  ? `<div class="adm-inline" style="width:100%;margin-top:6px;padding-top:8px;border-top:1px solid rgba(248,113,113,0.25);">
+                       <span>Move ${count} node${count === 1 ? '' : 's'} to:</span>
+                       ${customSelect('', otherGroups.map((o) => ({ value: o.id, label: `${o.name} (${o.kind})` })), otherGroups[0].id, 'reassign-target')}
+                       <button class="dc-btn danger" type="button" data-confirm-del="${esc(g.id)}">Move &amp; Delete</button>
+                       <button class="dc-btn" type="button" data-cancel-del>Cancel</button>
+                     </div>`
+                  : ''
+              }
             </div>`;
           })
           .join('')}
@@ -685,11 +762,13 @@ export class AdminEditor {
       this.onStartMove?.();
     });
     body.querySelector('[data-act="add-group"]').addEventListener('click', () => {
+      this.reassigningGroupId = null;
       this.editingGroupId = '__new__';
       this.render();
     });
     body.querySelectorAll('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => {
+        this.reassigningGroupId = null;
         this.editingGroupId = b.dataset.edit;
         this.render();
       })
@@ -697,11 +776,40 @@ export class AdminEditor {
     body.querySelectorAll('[data-del]').forEach((b) =>
       b.addEventListener('click', () => {
         const id = b.dataset.del;
+        const count = topo.services.filter((s) => s.group === id).length;
+        if (count > 0) {
+          this.reassigningGroupId = this.reassigningGroupId === id ? null : id;
+          this.render();
+          return;
+        }
         const next = clone(topo);
         next.groups = next.groups.filter((g) => g.id !== id);
+        this.reassigningGroupId = null;
         this._commit(next, 'Hub removed');
       })
     );
+    body.querySelector('[data-cancel-del]')?.addEventListener('click', () => {
+      this.reassigningGroupId = null;
+      this.render();
+    });
+    body.querySelector('[data-confirm-del]')?.addEventListener('click', (e) => {
+      const id = e.currentTarget.dataset.confirmDel;
+      const targetId = body.querySelector('#reassign-target')?.value;
+      if (!targetId) return;
+      const next = clone(topo);
+      const targetGrp = next.groups.find((g) => g.id === targetId);
+      const fallbackParent =
+        targetGrp?.kind === 'zone' && targetGrp.showHub !== false
+          ? targetId
+          : next.services.find((s) => s.role === 'switch')?.id || next.services.find((s) => s.role === 'router')?.id || 'wan';
+      for (const s of next.services) {
+        if (s.group === id) s.group = targetId;
+        if (s.parentNode === id) s.parentNode = fallbackParent;
+      }
+      next.groups = next.groups.filter((g) => g.id !== id);
+      this.reassigningGroupId = null;
+      this._commit(next, `Moved nodes to ${targetGrp?.name || targetId} & removed hub`);
+    });
   }
 
   _renderGroupForm(body, topo) {
@@ -1002,6 +1110,7 @@ export class AdminEditor {
                 { value: 'simulated', label: 'Simulated (demo)' },
                 { value: 'auto', label: 'Auto (Kuma with simulated fallback)' },
                 { value: 'kuma', label: 'Uptime Kuma only' },
+                { value: 'off', label: 'Off (no health checks)' },
               ],
               sc.mode
             )}
@@ -1033,6 +1142,35 @@ export class AdminEditor {
           <button class="btn-primary" type="submit">Save Settings</button>
         </div>
       </form>
+
+      <div class="adm-divider"></div>
+      <h3>Camera View Bookmarks <small>(press <code>1</code>–<code>9</code> to jump)</small></h3>
+      <div class="adm-scan-bar">
+        <input class="adm-input" type="text" id="bm-name" placeholder="View name (e.g. TrueNAS Rack, Cameras…)">
+        <button class="dc-btn primary" type="button" id="btn-save-bm">+ Save Current View</button>
+      </div>
+      ${
+        (topo.meta?.bookmarks || []).length
+          ? `<div class="adm-list">
+              ${(topo.meta.bookmarks || [])
+                .map(
+                  (bm, idx) => `
+                <div class="adm-row">
+                  <div class="adm-row-icon" style="font-size:12px;">${idx + 1}</div>
+                  <div class="adm-row-main">
+                    <b>${esc(bm.name)}</b>
+                    <small>Key ${idx + 1} · pos [${bm.position.map((n) => Math.round(n)).join(', ')}]</small>
+                  </div>
+                  <div class="adm-row-acts">
+                    <button class="dc-btn" type="button" data-fly-bm="${idx}" title="Fly to view">▶</button>
+                    <button class="dc-btn danger" type="button" data-del-bm="${idx}" title="Delete bookmark">✕</button>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </div>`
+          : '<small style="color:var(--text-dim);">Orbit to any angle you like and click <b>+ Save Current View</b> to bind it to number keys 1–9.</small>'
+      }
 
       <div class="adm-divider"></div>
       <h3>Import / Export <code>topology.json</code></h3>
@@ -1067,6 +1205,30 @@ export class AdminEditor {
       }
       this._commit(next, 'Settings saved');
     });
+
+    body.querySelector('#btn-save-bm')?.addEventListener('click', () => {
+      const pose = this.getCameraPose?.();
+      if (!pose) return;
+      const name = String(body.querySelector('#bm-name')?.value || '').trim() || `View ${(topo.meta?.bookmarks?.length || 0) + 1}`;
+      const next = clone(topo);
+      next.meta.bookmarks = [...(next.meta.bookmarks || []), { name, position: pose.position, target: pose.target }].slice(0, 9);
+      this._commit(next, `Saved camera view "${name}"`);
+    });
+    body.querySelectorAll('[data-fly-bm]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const bm = topo.meta?.bookmarks?.[Number(b.dataset.flyBm)];
+        if (bm) this.onFlyBookmark?.(bm);
+      })
+    );
+    body.querySelectorAll('[data-del-bm]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.delBm);
+        const next = clone(topo);
+        next.meta.bookmarks = (next.meta.bookmarks || []).filter((_, i) => i !== idx);
+        if (!next.meta.bookmarks.length) delete next.meta.bookmarks;
+        this._commit(next, 'Removed camera bookmark');
+      })
+    );
 
     body.querySelector('#btn-export').addEventListener('click', () => this.store.exportFile());
     body.querySelector('#file-import').addEventListener('change', async (e) => {

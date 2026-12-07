@@ -4,7 +4,7 @@
 
 const VALID_GROUP_KINDS = new Set(['zone', 'standalone', 'floating']);
 const VALID_ROLES = new Set(['service', 'modem', 'router', 'switch', 'host', 'ap', 'iot', 'camera']);
-const VALID_STATUS_MODES = new Set(['simulated', 'auto', 'kuma']);
+const VALID_STATUS_MODES = new Set(['simulated', 'auto', 'kuma', 'off']);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function isPlainObject(v) {
@@ -89,6 +89,25 @@ export function validateTopology(raw) {
       errors.push('meta.cardScale: must be a finite number between 50 and 200');
     } else {
       meta.cardScale = Math.round(metaRaw.cardScale);
+    }
+  }
+  if (metaRaw?.bookmarks !== undefined) {
+    if (!Array.isArray(metaRaw.bookmarks)) {
+      errors.push('meta.bookmarks: must be an array');
+    } else {
+      const cleanBookmarks = [];
+      metaRaw.bookmarks.slice(0, 9).forEach((b, i) => {
+        if (!isPlainObject(b)) return errors.push(`meta.bookmarks[${i}]: must be an object`);
+        if (typeof b.name !== 'string' || !b.name.trim()) return errors.push(`meta.bookmarks[${i}].name: required non-empty string`);
+        if (!isVec3(b.position)) return errors.push(`meta.bookmarks[${i}].position: must be [x, y, z] of finite numbers`);
+        if (!isVec3(b.target)) return errors.push(`meta.bookmarks[${i}].target: must be [x, y, z] of finite numbers`);
+        cleanBookmarks.push({
+          name: b.name.trim().slice(0, 40),
+          position: b.position.map((n) => Math.round(n * 100) / 100),
+          target: b.target.map((n) => Math.round(n * 100) / 100),
+        });
+      });
+      if (cleanBookmarks.length) meta.bookmarks = cleanBookmarks;
     }
   }
 
@@ -227,7 +246,7 @@ export function validateTopology(raw) {
   }
   const mode = scRaw?.mode ?? 'simulated';
   if (!VALID_STATUS_MODES.has(mode)) {
-    errors.push(`statusConfig.mode: must be one of simulated, auto, kuma`);
+    errors.push(`statusConfig.mode: must be one of simulated, auto, kuma, off`);
   }
   const kumaBaseUrl = scRaw?.kumaBaseUrl ?? '';
   if (!isSafeUrl(kumaBaseUrl)) {
