@@ -47,14 +47,14 @@
 ## ✨ Features
 
 - **Data-Driven 3D Topology:** Visualize your **ISP Modem, Router/Firewall, Switches, Host Hubs (shared glowing hex zones), Standalone LAN Nodes, Access Points, IoT Devices, Security Cameras/NVR, and Self-Hosted Services** in 3D space.
-- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, or delete infrastructure live with zero page reload, **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`, up to 50 steps)**, search **60+ curated 1-per-brand icons** from [thesvg.org](https://thesvg.org/) (plus a custom slug loader with live CORS/error fallback preview), customize zone glow colors, and **Import / Export `topology.json`**.
+- **Built-in Admin Panel & Live Editor (`⚙ Admin` / `G`):** Add, edit, clone (`⧉`), or delete infrastructure live with zero page reload, **1-click `+ Host` standalone creation**, **Reassign & Delete** for non-empty hubs, **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`, up to 50 steps)**, search **60+ curated 1-per-brand icons** from [thesvg.org](https://thesvg.org/) or **upload local SVG/PNG/WebP/JPG icons** (reusable across nodes with zero CORS), customize zone glow colors, and **Import / Export `topology.json`**.
 - **3D Drag-to-Move Layout Mode (`✥ Move 3D` / `M`):** Locked behind Admin auth — grab any host hub or standalone node directly on the 3D floor to reposition it with **2-unit grid snapping** (hold `Alt` for continuous free placement) and automatic cable/radar re-routing. Each drag records a single Undo entry.
-- **Foldable Top HUD Bar & 2D Radar:** Host groups start cleanly folded with live health indicator dots and expand on click so large 25+ host labs stay compact and readable.
+- **Foldable Top HUD Bar, Outage Spotlight & 2D Radar:** Host groups start cleanly folded with live health indicator dots and expand on click so large 25+ host labs stay compact and readable. Click **`up` / `slow` / `down`** in the HUD bar to dim healthy nodes and spotlight matching statuses in 3D.
 - **Animated Bi-Directional Traffic Pulses:** Glowing 3D spline cables connecting `WAN → Modem → Router → Switch → Host Hubs → Services` with distinct outbound (emerald) and inbound (cyan) pulses that dynamically shift to amber/red on degradation or outage.
-- **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page (with automatic **Simulated** fallback mode and interactive outage simulation).
-- **Performance & LOD Panels:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in, and unload cleanly on exit.
-- **Dual Camera Navigation & 2D Radar:** Switch between **Orbit** and **Free-Fly** (`WASD` / arrows + `Q`/`E` + `Shift` boost), jump to any node from the top HUD bar, and navigate using the top-down **2D Radar Minimap** with live FOV cone.
-- **Live Host Telemetry Gauges:** Real-time **CPU, RAM, and Temperature** bars rendered right onto 3D host hubs with clear **`LIVE`** vs. **`SIM`** indicators (via local Linux/Docker metrics or Glances API, with smooth simulation when live telemetry is not configured).
+- **Live Uptime Kuma Health Integration:** Fetches real-time heartbeats, 24h uptime, and latency sparklines from your Uptime Kuma status page — with a **live Kuma monitor dropdown**, **1-click `⚡ Match Kuma` auto-linking**, automatic **Simulated** fallback, or **`Off`** mode to hide health checks completely.
+- **Performance, LOD & Scalable Popout Cards:** Lightweight high-DPI 2D `CanvasTexture` panels in overview mode (60–100+ FPS) that dynamically mount a live interactive `<iframe>` + Control Card when you zoom in. Configure **global (`85%`–`160%`) or per-node popout card sizes** in Admin, or click **`⛶`** in any card header to toggle full-size view on the fly.
+- **Dual Camera Navigation, Bookmarks (`1`–`9`) & 2D Radar:** Switch between **Orbit** and **Free-Fly** (`WASD` / arrows + `Q`/`E` + `Shift` boost), save custom **Camera View Bookmarks** in Settings and jump to them with number keys `1`–`9`, or navigate using the top-down **2D Radar Minimap** with live FOV cone.
+- **Live Host Telemetry Gauges:** Real-time **CPU, RAM, and Temperature** bars rendered right onto 3D host hubs with clear **`LIVE`** vs. **`SIM`** indicators — configurable directly from **Admin → Settings & JSON** (`local` host picker) or per-hub Glances URLs.
 - **Quick-Jump Command Palette (`Ctrl+K` / `/`):** Fuzzy-search any service, host hub, IP, or camera action and fly straight to it.
 - **Optional LAN & Docker Auto-Discovery (Docker Mode):** Scans private RFC1918 subnets across 18 common homelab ports *or* reads `/var/run/docker.sock:ro` directly to auto-identify **24+ services** with 1-click import.
 
@@ -159,6 +159,8 @@ npm run build
 | `Click` a 3D panel or HUD chip | Focus camera + mount live iframe / Control Card |
 | `Esc` / click outside | Exit focus mode & unload iframe |
 | `O` | Return to Overview |
+| `1` – `9` | Fly to saved **Camera View Bookmarks** *(configured in Admin → Settings)* |
+| `Click` `up` / `slow` / `down` | Spotlight matching nodes in 3D (`Esc` to clear) |
 | `Ctrl+K` / `/` | Open **Quick-Jump Command Palette** |
 | `G` | Toggle **Admin Topology Editor** |
 | `Ctrl+Z` / `Ctrl+Y` | **Undo / Redo** topology edits (up to 50 steps; cleared on import/reset) |
@@ -202,13 +204,14 @@ npm run test:e2e
 
 ---
 
-## 📝 Recent Changes (`v1.3.1`)
+## 📝 Recent Changes (`v2.0.0`)
 
-- **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`):** Bounded 50-step history for topology edits and 3D drags, with `↶` / `↷` buttons in the Admin Panel and automatic reset on JSON import or demo reset.
-- **Move Mode reliability:** Pointer capture + window-level `pointerup` / `pointercancel` / `blur` handling prevents stuck drags when releasing outside the canvas; holding `Alt` performs true continuous free placement.
-- **Live vs. Simulated Telemetry clarity:** 3D host hub billboards now display `· LIVE` or `· SIM`, and telemetry polling uses non-overlapping `AbortController` timeouts with generation guards to drop stale responses.
-- **Custom SVG icon fallbacks:** Broken or non-CORS icon URLs gracefully render an amber fallback monogram in both 3D panels and the Admin UI, with live preview warnings in the node editor.
-- **Playwright Browser E2E CI:** Automated headless Chromium E2E test suite (`npm run test:e2e`) running on every push and PR.
+- **Rebranded to NetPrism:** Updated branding, repository, and container image (`ghcr.io/mwbreur/netprism:latest`).
+- **Scalable Popout Cards & Full-Size Toggle (`⛶`):** Configure global (`85%`–`160%`) or per-node popout card sizes in Admin, apply globally to all nodes, or toggle full-size view directly from any card header.
+- **Local Icon Upload & Reusable Library:** Click **`⬆ Upload`** to embed sanitized SVG, PNG, WebP, or JPG icons directly into `topology.json` (zero CORS); uploaded icons automatically surface at the top of the icon picker for 1-click reuse.
+- **Uptime Kuma Monitor Picker & Auto-Match:** Pick from live Kuma monitors in the node editor, auto-link unmatched nodes in 1 click with **`⚡ Match Kuma`**, or choose **`Off`** status mode to hide health checks completely.
+- **Admin Workflow Polish:** Added 1-click **`+ Host`** standalone creation, **`⧉` Clone** node duplication, **Reassign & Delete** for non-empty hubs, in-app **Host Telemetry** local hub selector & guide in Settings, **3D Outage Spotlight** (`up`/`slow`/`down` filters), and **Camera View Bookmarks** (`1`–`9`).
+- **Reliability & CI:** Bounded 50-step Undo/Redo, Move Mode pointer capture & continuous `Alt` placement, non-overlapping `TelemetryPoller`, and Playwright browser E2E CI.
 
 ---
 
