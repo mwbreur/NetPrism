@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TopologyHistory } from '../src/history.js';
 import { TelemetryPoller } from '../src/telemetry-poller.js';
 import { snapCoord } from '../src/layout.js';
-import { isSafeIconUrl, sanitizeSvg } from '../src/schema.js';
+import { isSafeIconUrl, sanitizeSvg, validateTopology } from '../src/schema.js';
 
 test('snapCoord snaps to 2-unit grid by default and allows continuous free placement when Alt is held', () => {
   assert.equal(snapCoord(3.14, false), 4);
@@ -156,4 +156,20 @@ test('isSafeIconUrl allows sanitized uploaded data:image icons and rejects unsaf
   // Reject non-image data URIs and oversized payloads
   assert.equal(isSafeIconUrl('data:text/html;base64,PHNjcmlwdD4='), false);
   assert.equal(isSafeIconUrl(`data:image/png;base64,${'A'.repeat(130 * 1024)}`), false);
+});
+
+test('validateTopology accepts valid meta.cardScale and service.cardScale and rejects out-of-range', () => {
+  const base = {
+    meta: { title: 'NetPrism', subtitle: '3D', cardScale: 140 },
+    virtualNodes: [],
+    groups: [{ id: 'g1', name: 'G1', kind: 'zone', center: [0, 0, 0] }],
+    services: [{ id: 's1', name: 'S1', group: 'g1', cardScale: 120 }],
+  };
+  const ok = validateTopology(base);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.topology.meta.cardScale, 140);
+  assert.equal(ok.topology.services[0].cardScale, 120);
+
+  const bad = validateTopology({ ...base, meta: { ...base.meta, cardScale: 500 } });
+  assert.equal(bad.ok, false);
 });

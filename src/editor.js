@@ -423,9 +423,25 @@ export class AdminEditor {
           </label>
         </div>
 
-        <div class="adm-checks">
-          <label class="adm-check"><input type="checkbox" name="embed" ${existing?.embed !== false ? 'checked' : ''}> Load live iframe on focus</label>
-          <label class="adm-check"><input type="checkbox" name="sandbox" ${existing?.sandbox ? 'checked' : ''}> Sandbox iframe (block frame-busters)</label>
+        <div class="adm-grid2">
+          <div class="adm-checks">
+            <label class="adm-check"><input type="checkbox" name="embed" ${existing?.embed !== false ? 'checked' : ''}> Load live iframe on focus</label>
+            <label class="adm-check"><input type="checkbox" name="sandbox" ${existing?.sandbox ? 'checked' : ''}> Sandbox iframe (block frame-busters)</label>
+          </div>
+          <div class="adm-field"><span class="adm-lbl">Popout Card Size</span>
+            ${customSelect(
+              'cardScale',
+              [
+                { value: '', label: `Inherit global (${topo.meta?.cardScale || 100}%)` },
+                { value: '85', label: '85% · Compact' },
+                { value: '100', label: '100% · Default' },
+                { value: '120', label: '120% · Large' },
+                { value: '140', label: '140% · Extra Large' },
+                { value: '160', label: '160% · Max' },
+              ],
+              existing?.cardScale ? String(existing.cardScale) : ''
+            )}
+          </div>
         </div>
 
         <div class="adm-form-foot">
@@ -603,6 +619,8 @@ export class AdminEditor {
       }
       const rawEp = String(fd.get('statusEndpoint') || '').trim();
       const statusEndpoint = /^\d+$/.test(rawEp) ? Number(rawEp) : rawEp || undefined;
+      const rawScale = String(fd.get('cardScale') || '').trim();
+      const cardScale = rawScale && Number.isFinite(Number(rawScale)) ? Number(rawScale) : undefined;
       const item = {
         id,
         name,
@@ -617,6 +635,7 @@ export class AdminEditor {
         ...(parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) ? { position: parsePos(fd.get('px'), fd.get('py'), fd.get('pz')) } : {}),
         ...(fd.get('embed') ? {} : { embed: false }),
         ...(fd.get('sandbox') ? { sandbox: true } : {}),
+        ...(cardScale !== undefined ? { cardScale } : {}),
       };
       if (isNew) next.services.push(item);
       else next.services = next.services.map((s) => (s.id === id ? item : s));
@@ -950,10 +969,28 @@ export class AdminEditor {
     const currentLocalHub = hubGroups.find((g) => g.telemetryUrl === 'local')?.id || '';
     body.innerHTML = `
       <form class="adm-form" id="settings-form">
-        <h3>Portal Branding</h3>
+        <h3>Portal Branding &amp; Popout Cards</h3>
         <div class="adm-grid2">
           <label>Title<input class="adm-input" name="title" value="${esc(topo.meta.title)}"></label>
           <label>Subtitle<input class="adm-input" name="subtitle" value="${esc(topo.meta.subtitle)}"></label>
+        </div>
+        <div class="adm-grid2">
+          <div class="adm-field"><span class="adm-lbl">Default Popout Card Size</span>
+            ${customSelect(
+              'cardScale',
+              [
+                { value: '85', label: '85% · Compact' },
+                { value: '100', label: '100% · Default (1040×640)' },
+                { value: '120', label: '120% · Large' },
+                { value: '140', label: '140% · Extra Large' },
+                { value: '160', label: '160% · Max (fits viewport)' },
+              ],
+              String(topo.meta?.cardScale || 100)
+            )}
+          </div>
+          <div class="adm-field" style="justify-content:flex-end;">
+            <label class="adm-check"><input type="checkbox" name="applyCardScaleAll"> Apply to all nodes (clear per-node sizes)</label>
+          </div>
         </div>
 
         <h3>Uptime Kuma Health Integration</h3>
@@ -1012,6 +1049,14 @@ export class AdminEditor {
       const next = clone(topo);
       next.meta.title = String(fd.get('title') || 'NetPrism').trim();
       next.meta.subtitle = String(fd.get('subtitle') || '3D Network Topology').trim();
+      const globalScale = Number(fd.get('cardScale') || 100);
+      if (Number.isFinite(globalScale) && globalScale >= 50 && globalScale <= 200) {
+        if (globalScale === 100) delete next.meta.cardScale;
+        else next.meta.cardScale = Math.round(globalScale);
+      }
+      if (fd.get('applyCardScaleAll')) {
+        for (const s of next.services) delete s.cardScale;
+      }
       next.statusConfig.mode = fd.get('mode');
       next.statusConfig.statusPageSlug = String(fd.get('statusPageSlug') || 'homelab').trim();
       next.statusConfig.kumaBaseUrl = String(fd.get('kumaBaseUrl') || '').trim();

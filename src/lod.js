@@ -21,6 +21,7 @@ export class DetailView {
     this.el = null;
     this.panel = null;
     this.tab = 'live';
+    this.defaultCardScale = 100;
     this._proj = new THREE.Vector3();
   }
 
@@ -41,6 +42,8 @@ export class DetailView {
 
     const el = document.createElement('div');
     el.className = 'detail-card';
+    const scalePct = Number(s.cardScale || this.defaultCardScale || 100);
+    el.style.setProperty('--card-scale', String(Math.min(2, Math.max(0.5, scalePct / 100))));
     el.innerHTML = `
       <header class="dc-head">
         <div class="dc-icon">${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="">` : esc(s.name[0])}</div>
@@ -55,6 +58,7 @@ export class DetailView {
           <button data-tab="details" type="button">Control card</button>
         </nav>
         <a class="dc-btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open ↗</a>
+        <button class="dc-btn dc-max" type="button" data-act="maximize" title="Toggle full size">⛶</button>
         <button class="dc-btn dc-close" type="button" title="Close (Esc)">✕</button>
       </header>
       <div class="dc-body">
@@ -79,6 +83,11 @@ export class DetailView {
       </div>`;
 
     el.querySelector('.dc-close').addEventListener('click', () => this.onClose?.());
+    el.querySelector('[data-act="maximize"]')?.addEventListener('click', (e) => {
+      const maxed = el.classList.toggle('is-maximized');
+      e.currentTarget.textContent = maxed ? '🗗' : '⛶';
+      e.currentTarget.title = maxed ? 'Restore card size' : 'Toggle full size';
+    });
     el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => this.setTab(b.dataset.tab)));
     el.querySelector('[data-act="force-iframe"]')?.addEventListener('click', () => this._ensureIframe(true));
     // keep pointer interactions inside the card from reaching the 3D canvas

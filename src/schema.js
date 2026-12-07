@@ -84,6 +84,13 @@ export function validateTopology(raw) {
     title: typeof metaRaw?.title === 'string' && metaRaw.title.trim() ? metaRaw.title.trim() : 'NetPrism',
     subtitle: typeof metaRaw?.subtitle === 'string' ? metaRaw.subtitle.trim() : '3D Network Topology',
   };
+  if (metaRaw?.cardScale !== undefined) {
+    if (typeof metaRaw.cardScale !== 'number' || !Number.isFinite(metaRaw.cardScale) || metaRaw.cardScale < 50 || metaRaw.cardScale > 200) {
+      errors.push('meta.cardScale: must be a finite number between 50 and 200');
+    } else {
+      meta.cardScale = Math.round(metaRaw.cardScale);
+    }
+  }
 
   // virtualNodes
   const vRaw = raw.virtualNodes === undefined ? [] : raw.virtualNodes;
@@ -188,6 +195,9 @@ export function validateTopology(raw) {
       }
       if (s.embed !== undefined && typeof s.embed !== 'boolean') errors.push(`services[${i}].embed: must be a boolean`);
       if (s.sandbox !== undefined && typeof s.sandbox !== 'boolean') errors.push(`services[${i}].sandbox: must be a boolean`);
+      if (s.cardScale !== undefined && (typeof s.cardScale !== 'number' || !Number.isFinite(s.cardScale) || s.cardScale < 50 || s.cardScale > 200)) {
+        errors.push(`services[${i}].cardScale: must be a finite number between 50 and 200`);
+      }
 
       const clean = {
         id: s.id,
@@ -205,6 +215,7 @@ export function validateTopology(raw) {
       if (s.embed === false) clean.embed = false;
       if (typeof s.embedReason === 'string' && s.embedReason) clean.embedReason = s.embedReason;
       if (s.sandbox === true) clean.sandbox = true;
+      if (typeof s.cardScale === 'number' && Number.isFinite(s.cardScale)) clean.cardScale = Math.round(s.cardScale);
       services.push(clean);
     });
   }

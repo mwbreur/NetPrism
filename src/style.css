@@ -260,11 +260,12 @@ kbd {
 /* ───────────── LOD detail card (projected overlay) ───────────── */
 .detail-card {
   --state: var(--emerald);
+  --card-scale: 1;
   --ox: 0px;
   --oy: 0px;
   pointer-events: auto;
-  width: min(1040px, calc(100vw - 48px));
-  height: min(640px, calc(100vh - 148px));
+  width: min(calc(1040px * var(--card-scale, 1)), calc(100vw - 40px));
+  height: min(calc(640px * var(--card-scale, 1)), calc(100vh - 120px));
   display: flex; flex-direction: column;
   border-radius: 24px; overflow: hidden;
   background: linear-gradient(170deg, rgba(16, 26, 50, 0.96), rgba(6, 10, 22, 0.97));
@@ -272,8 +273,13 @@ kbd {
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 42px color-mix(in srgb, var(--state) 35%, transparent), inset 0 0 60px rgba(34, 211, 238, 0.06);
   color: var(--text); font-family: 'Rajdhani', sans-serif; user-select: text;
   opacity: 0; transform: translate3d(var(--ox), var(--oy), 0) scale(0.95);
-  transition: opacity 0.3s ease, transform 0.3s ease;
+  transition: opacity 0.3s ease, transform 0.3s ease, width 0.22s ease, height 0.22s ease;
 }
+.detail-card.is-maximized {
+  width: calc(100vw - 32px);
+  height: calc(100vh - 96px);
+}
+.dc-max { padding: 7px 11px; }
 .detail-card.is-in { opacity: 1; transform: translate3d(var(--ox), var(--oy), 0) scale(1); }
 .detail-card[data-state='up'] { border-color: rgba(34, 211, 238, 0.55); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 42px rgba(34, 211, 238, 0.28), inset 0 0 60px rgba(34, 211, 238, 0.06); }
 .dc-head {

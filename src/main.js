@@ -270,6 +270,7 @@ async function main() {
     statusService = new StatusService(topology.services, sc);
     detail.statusService = statusService;
     detail.groupsById = groupsById;
+    detail.defaultCardScale = topology.meta?.cardScale || 100;
 
     const hubState = (groupId) => {
       const list = groupsById.get(groupId)?.services || [];
