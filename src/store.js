@@ -189,6 +189,12 @@ export class TopologyStore {
     if (this.mode !== 'server') return null;
     if (!this.info.publicTelemetry && this.isLocked) return null;
     const res = await fetch('/api/telemetry', { headers: this._headers(), signal });
+    if (res.status === 401) {
+      this.info.authenticated = false;
+      this.token = '';
+      sessionStorage.removeItem(TOKEN_KEY);
+      return null;
+    }
     if (res.ok) return await res.json();
     return null;
   }

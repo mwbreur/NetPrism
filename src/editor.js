@@ -235,6 +235,7 @@ export class AdminEditor {
         <div class="dc-blocked-badge">// Admin Lock Enabled</div>
         <h3>Unlock Topology Editor</h3>
         <p>This self-hosted instance is protected by <code>ADMIN_PASSWORD</code>. Sign in to edit nodes or run LAN scans.</p>
+        <input type="text" name="username" value="admin" autocomplete="username" hidden>
         <input class="adm-input" type="password" name="password" placeholder="Admin password" autocomplete="current-password" required autofocus>
         <button class="btn-primary" type="submit">Unlock Admin Panel</button>
       </form>`;
