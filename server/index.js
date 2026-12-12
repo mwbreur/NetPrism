@@ -85,6 +85,57 @@ export function isPrivateNetworkIp(ip) {
   return false;
 }
 
+export async function validateOutboundDestination({
+  rawUrl,
+  allowedHosts,
+  allowPrivate = false,
+  lookupFn = (host) => dns.lookup(host, { all: true }),
+  ipPolicyFn = isBlockedIp,
+  label = 'Target',
+  privateOptInHint = '',
+}) {
+  let target;
+  try {
+    target = new URL(rawUrl);
+  } catch {
+    throw new HttpError(400, `Invalid ${label} URL`);
+  }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    throw new HttpError(400, `${label} URL must use http or https`);
+  }
+  const rawHost = target.hostname.toLowerCase();
+  const hostname = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+  if (!allowedHosts.has(hostname) && !allowedHosts.has(rawHost)) {
+    throw new HttpError(403, `Host "${hostname}" is not in allowlist`);
+  }
+
+  let records;
+  if (net.isIP(hostname)) {
+    records = [{ address: hostname }];
+  } else {
+    try {
+      records = await lookupFn(hostname);
+    } catch {
+      throw new HttpError(502, `Failed to resolve host "${hostname}"`);
+    }
+  }
+  if (!records || !records.length) {
+    throw new HttpError(502, `No DNS records for "${hostname}"`);
+  }
+  for (const r of records) {
+    if (!net.isIP(r.address)) {
+      throw new HttpError(403, `${label} hostname resolved to an invalid IP address`);
+    }
+    if (!allowPrivate && isPrivateNetworkIp(r.address)) {
+      throw new HttpError(403, privateOptInHint || `Private network address "${r.address}" is not permitted`);
+    }
+    if (ipPolicyFn(r.address, { allowPrivate })) {
+      throw new HttpError(403, `Resolved address "${r.address}" is blocked by SSRF policy`);
+    }
+  }
+  return { target, address: records[0].address };
+}
+
 export function createApp(options = {}) {
   const distDir = path.resolve(options.distDir || process.env.DIST_DIR || path.join(ROOT, 'dist'));
   const dataDir = path.resolve(options.dataDir || process.env.DATA_DIR || path.join(ROOT, 'data'));
@@ -103,7 +154,11 @@ export function createApp(options = {}) {
   const maxBodyBytes = options.maxBodyBytes ?? 2 * 1024 * 1024;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? 15000;
   const tokenTtlMs = options.tokenTtlMs ?? 12 * 60 * 60 * 1000;
-  const authRateLimit = options.authRateLimit ?? { maxAttempts: 10, windowMs: 60 * 1000 };
+  const authRateLimit = {
+    maxAttempts: options.authRateLimit?.maxAttempts ?? 10,
+    windowMs: options.authRateLimit?.windowMs ?? 60 * 1000,
+    maxEntries: options.authRateLimit?.maxEntries ?? 1000,
+  };
 
   const kumaBaseUrlEnv = (options.kumaBaseUrl ?? process.env.KUMA_BASE_URL ?? '').trim().replace(/\/$/, '');
   const kumaAllowedHosts = new Set(
@@ -123,6 +178,9 @@ export function createApp(options = {}) {
   const kumaCaCertPath = options.kumaCaCert ?? process.env.KUMA_CA_CERT ?? '';
   const kumaCa = kumaCaCertPath && fs.existsSync(kumaCaCertPath) ? fs.readFileSync(kumaCaCertPath) : undefined;
   const lookupFn = options.lookupFn || ((host) => dns.lookup(host, { all: true }));
+  const ipPolicyFn = options.ipPolicyFn || isBlockedIp;
+  const telemetryFetchFn = options.telemetryFetchFn;
+  const telemetryConcurrency = options.telemetryConcurrency ?? 4;
   const scanFn = options.scanFn || scanSubnet;
   const dockerSocket = options.dockerSocket || DEFAULT_DOCKER_SOCKET;
   const dockerDiscoverFn = options.dockerDiscoverFn || discoverDocker;
@@ -179,10 +237,21 @@ export function createApp(options = {}) {
     return { allowed: false, status: 401, error: 'Admin authentication required' };
   }
 
+  function pruneAuthAttempts(now = Date.now()) {
+    for (const [k, rec] of authAttempts) {
+      if (rec.resetAt <= now) authAttempts.delete(k);
+    }
+  }
+
   function checkAuthRateLimit(ip) {
     const now = Date.now();
+    pruneAuthAttempts(now);
     const rec = authAttempts.get(ip);
     if (!rec || rec.resetAt <= now) {
+      if (!authAttempts.has(ip) && authAttempts.size >= authRateLimit.maxEntries) {
+        const oldestKey = authAttempts.keys().next().value;
+        if (oldestKey !== undefined) authAttempts.delete(oldestKey);
+      }
       authAttempts.set(ip, { count: 1, resetAt: now + authRateLimit.windowMs });
       return { ok: true };
     }
@@ -260,59 +329,23 @@ export function createApp(options = {}) {
     if (!baseStr) {
       throw new HttpError(502, 'Uptime Kuma URL is not configured');
     }
-    let target;
     try {
-      target = new URL(`${baseStr}${subPath}`);
-    } catch {
-      throw new HttpError(400, 'Invalid Uptime Kuma URL');
-    }
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-      throw new HttpError(400, 'Uptime Kuma URL must use http or https');
-    }
-    const hostname = target.hostname.toLowerCase();
-    const explicitlyAllowed = kumaAllowedHosts.has(hostname);
-
-    if (!explicitlyAllowed) {
-      throw new HttpError(
-        403,
-        `Host "${hostname}" is not in KUMA_BASE_URL or KUMA_ALLOWED_HOSTS`
-      );
-    }
-
-    // Resolve and check every IP (guards against DNS rebinding / metadata SSRF)
-    let records;
-    if (net.isIP(hostname)) {
-      records = [{ address: hostname }];
-    } else {
-      try {
-        records = await lookupFn(hostname);
-      } catch {
-        throw new HttpError(502, `Failed to resolve host "${hostname}"`);
+      return await validateOutboundDestination({
+        rawUrl: `${baseStr}${subPath}`,
+        allowedHosts: kumaAllowedHosts,
+        allowPrivate: kumaAllowPrivate,
+        lookupFn,
+        ipPolicyFn,
+        label: 'Uptime Kuma',
+        privateOptInHint: 'Private network targets require KUMA_ALLOW_PRIVATE=true',
+      });
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 403 && err.message.includes('not in allowlist')) {
+        const host = err.message.match(/"([^"]+)"/)?.[1] || '';
+        throw new HttpError(403, `Host "${host}" is not in KUMA_BASE_URL or KUMA_ALLOWED_HOSTS`);
       }
+      throw err;
     }
-    if (!records || !records.length) {
-      throw new HttpError(502, `No DNS records for "${hostname}"`);
-    }
-    for (const r of records) {
-      if (!net.isIP(r.address)) {
-        throw new HttpError(403, 'Uptime Kuma hostname resolved to an invalid IP address');
-      }
-      if (!explicitlyAllowed && isBlockedIp(r.address, { allowPrivate: kumaAllowPrivate })) {
-        throw new HttpError(403, `Resolved address "${r.address}" is blocked by SSRF policy`);
-      }
-      // An explicit hostname allowlist does not implicitly grant access to RFC1918/ULA
-      // networks. Internal Kuma deployments must opt in separately.
-      if (explicitlyAllowed && !kumaAllowPrivate && isPrivateNetworkIp(r.address)) {
-        throw new HttpError(403, 'Private network targets require KUMA_ALLOW_PRIVATE=true');
-      }
-      // Metadata/link-local destinations are never permitted, including allowlisted hosts.
-      if (r.address.startsWith('169.254.') || r.address.toLowerCase().startsWith('fe80:')) {
-        throw new HttpError(403, 'Link-local metadata addresses are blocked');
-      }
-    }
-    // Pin the outbound request to the address we just validated. Otherwise the HTTP
-    // client performs a second DNS lookup, leaving a DNS-rebinding/TOCTOU gap.
-    return { target, address: records[0].address };
   }
 
   async function proxyKuma(req, res, subPath) {
@@ -525,23 +558,20 @@ export function createApp(options = {}) {
           if (!access.allowed) return sendJson(res, access.status, { error: access.error });
         }
         const topo = readTopology();
-        const validateTelemetryUrl = async (rawUrl) => {
-          const target = new URL(rawUrl);
-          if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('bad protocol');
-          const host = target.hostname.toLowerCase();
-          if (!telemetryAllowedHosts.has(host)) throw new Error('not allowlisted');
-          const records = net.isIP(host) ? [{ address: host }] : await lookupFn(host);
-          if (!records?.length) throw new Error('unresolved');
-          for (const r of records) {
-            if (r.address.startsWith('169.254.') || r.address.toLowerCase().startsWith('fe80:')) {
-              throw new Error('metadata blocked');
-            }
-          }
-          return { target, address: records[0].address };
-        };
+        const validateTelemetryUrl = (rawUrl) =>
+          validateOutboundDestination({
+            rawUrl,
+            allowedHosts: telemetryAllowedHosts,
+            allowPrivate: true,
+            lookupFn,
+            ipPolicyFn,
+            label: 'Telemetry',
+          });
         const data = await collectHostTelemetry(topo, {
           localGroupId: localTelemetryGroup,
           validateUrl: validateTelemetryUrl,
+          fetchFn: telemetryFetchFn,
+          concurrency: telemetryConcurrency,
         });
         return sendJson(res, 200, data);
       }
@@ -563,7 +593,7 @@ export function createApp(options = {}) {
   });
 
   ensureTopologyFile();
-  return { server, topologyFile, readTopology };
+  return { server, topologyFile, readTopology, authAttempts, checkAuthRateLimit, pruneAuthAttempts };
 }
 
 // Start directly when executed as main entry point

@@ -4,7 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createApp, isPathInside } from '../server/index.js';
+import { createApp, isPathInside, validateOutboundDestination } from '../server/index.js';
+import { collectHostTelemetry } from '../server/telemetry.js';
 
 function makeTempEnv() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'homelab-test-'));
@@ -223,8 +224,9 @@ test('#2 SSRF protection blocks disallowed hosts, metadata, paths, and redirects
     allowUnauthenticatedAdmin: true,
     kumaBaseUrl: `http://kuma.test:${mockPort}`,
     kumaAllowedHosts: ['kuma.test'],
-    // The test hostname resolves to the local mock server; the proxy must pin this
-    // validated address instead of asking the OS resolver a second time.
+    // Test-only IP policy seam so the local loopback mock server can be exercised
+    // while production traffic still rejects loopback addresses (see #23 regression test).
+    ipPolicyFn: () => false,
     lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
   });
   const base = await listen(server);
@@ -314,5 +316,183 @@ test('#2 private Kuma targets require explicit opt-in and an allowlisted hostnam
   } finally {
     await close(s2);
     env2.cleanup();
+  }
+});
+
+test('#23 allowlisted Uptime Kuma host still rejects loopback, unspecified, link-local, CGNAT, and multicast IPs', async () => {
+  const forbiddenIps = [
+    { address: '127.0.0.1', family: 4 },
+    { address: '0.0.0.0', family: 4 },
+    { address: '169.254.169.254', family: 4 },
+    { address: '100.64.0.1', family: 4 },
+    { address: '224.0.0.1', family: 4 },
+    { address: '::1', family: 6 },
+    { address: '::', family: 6 },
+    { address: 'fe80::1', family: 6 },
+    { address: '::ffff:127.0.0.1', family: 6 },
+  ];
+
+  for (const rec of forbiddenIps) {
+    const env = makeTempEnv();
+    const { server } = createApp({
+      distDir: env.distDir,
+      dataDir: env.dataDir,
+      allowUnauthenticatedAdmin: true,
+      kumaBaseUrl: 'http://kuma.test',
+      kumaAllowedHosts: ['kuma.test'],
+      kumaAllowPrivate: true,
+      lookupFn: async () => [rec],
+    });
+    const base = await listen(server);
+    try {
+      const res = await fetch(`${base}/api/kuma/api/status-page/homelab`);
+      assert.equal(res.status, 403, `expected 403 for ${rec.address}`);
+      assert.match((await res.json()).error, /blocked by SSRF policy/);
+    } finally {
+      await close(server);
+      env.cleanup();
+    }
+  }
+
+  // Explicitly opted-in RFC1918 LAN Kuma host passes destination validation
+  const allowed = await validateOutboundDestination({
+    rawUrl: 'http://kuma.lan:3001/api/status-page/homelab',
+    allowedHosts: new Set(['kuma.lan']),
+    allowPrivate: true,
+    lookupFn: async () => [{ address: '192.168.10.5', family: 4 }],
+  });
+  assert.equal(allowed.address, '192.168.10.5');
+});
+
+test('#24 Glances telemetry applies shared SSRF checks for IPv4/IPv6 while allowing allowlisted RFC1918 hosts', async () => {
+  const blockedAddresses = ['127.0.0.1', '::1', '0.0.0.0', '::', '169.254.169.254', 'fe80::1', '224.0.0.1', '100.64.1.1'];
+  let fetchCalled = 0;
+
+  for (const addr of blockedAddresses) {
+    const env = makeTempEnv();
+    const { server, topologyFile } = createApp({
+      distDir: env.distDir,
+      dataDir: env.dataDir,
+      allowUnauthenticatedAdmin: true,
+      publicTelemetry: true,
+      telemetryAllowedHosts: ['glances.lan'],
+      lookupFn: async () => [{ address: addr, family: addr.includes(':') ? 6 : 4 }],
+      telemetryFetchFn: async () => {
+        fetchCalled++;
+        return { cpu: 50, mem: 50 };
+      },
+    });
+    const topo = JSON.parse(fs.readFileSync(topologyFile, 'utf8'));
+    topo.groups[1].telemetryUrl = 'http://glances.lan:61208/api/4/quicklook';
+    fs.writeFileSync(topologyFile, JSON.stringify(topo));
+    const base = await listen(server);
+    try {
+      const res = await fetch(`${base}/api/telemetry`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.hosts[topo.groups[1].id], undefined, `expected ${addr} to be blocked`);
+    } finally {
+      await close(server);
+      env.cleanup();
+    }
+  }
+  assert.equal(fetchCalled, 0, 'blocked telemetry destinations must never trigger an HTTP request');
+
+  // Ordinary allowlisted RFC1918 LAN Glances host succeeds
+  const envOk = makeTempEnv();
+  const { server: sOk, topologyFile: tfOk } = createApp({
+    distDir: envOk.distDir,
+    dataDir: envOk.dataDir,
+    allowUnauthenticatedAdmin: true,
+    publicTelemetry: true,
+    telemetryAllowedHosts: ['glances.lan'],
+    lookupFn: async () => [{ address: '192.168.1.20', family: 4 }],
+    telemetryFetchFn: async (_target, pinnedAddr) => {
+      assert.equal(pinnedAddr, '192.168.1.20');
+      return { cpu: 33, mem: 64, temp: 48 };
+    },
+  });
+  const topoOk = JSON.parse(fs.readFileSync(tfOk, 'utf8'));
+  topoOk.groups[1].telemetryUrl = 'http://glances.lan:61208/api/4/quicklook';
+  fs.writeFileSync(tfOk, JSON.stringify(topoOk));
+  const baseOk = await listen(sOk);
+  try {
+    const res = await fetch(`${baseOk}/api/telemetry`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(data.hosts[topoOk.groups[1].id], { cpu: 33, ram: 64, tempC: 48, source: 'glances' });
+  } finally {
+    await close(sOk);
+    envOk.cleanup();
+  }
+});
+
+test('#25 auth rate-limit store prunes expired entries and enforces bounded maxEntries eviction', async () => {
+  const env = makeTempEnv();
+  const { server, authAttempts, checkAuthRateLimit } = createApp({
+    distDir: env.distDir,
+    dataDir: env.dataDir,
+    adminPassword: 'secret',
+    authRateLimit: { maxAttempts: 2, windowMs: 60, maxEntries: 3 },
+  });
+  try {
+    // High-cardinality IPs never exceed maxEntries (3)
+    for (let i = 1; i <= 10; i++) {
+      assert.equal(checkAuthRateLimit(`203.0.113.${i}`).ok, true);
+    }
+    assert.equal(authAttempts.size, 3);
+    assert.equal(authAttempts.has('203.0.113.10'), true);
+    assert.equal(authAttempts.has('203.0.113.1'), false);
+
+    // Per-IP throttling still enforces maxAttempts + retryAfter
+    assert.equal(checkAuthRateLimit('203.0.113.10').ok, true);
+    const throttled = checkAuthRateLimit('203.0.113.10');
+    assert.equal(throttled.ok, false);
+    assert.ok(throttled.retryAfter >= 1);
+
+    // Wait for window expiry, then a single request from a brand new IP prunes all expired records
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(checkAuthRateLimit('198.51.100.1').ok, true);
+    assert.equal(authAttempts.size, 1);
+    assert.equal(authAttempts.has('198.51.100.1'), true);
+  } finally {
+    await close(server);
+    env.cleanup();
+  }
+});
+
+test('#26 collectHostTelemetry polls Glances hosts with bounded concurrency and per-host failure isolation', async () => {
+  const topology = {
+    groups: [
+      { id: 'h1', kind: 'zone', telemetryUrl: 'http://h1.lan:61208/api/4/quicklook' },
+      { id: 'h2', kind: 'zone', telemetryUrl: 'http://h2.lan:61208/api/4/quicklook' },
+      { id: 'h3', kind: 'zone', telemetryUrl: 'http://h3.lan:61208/api/4/quicklook' },
+      { id: 'h4', kind: 'zone', telemetryUrl: 'http://h4.lan:61208/api/4/quicklook' },
+      { id: 'h5', kind: 'zone', telemetryUrl: 'http://h5.lan:61208/api/4/quicklook' },
+    ],
+  };
+  let active = 0;
+  let maxActive = 0;
+
+  const result = await collectHostTelemetry(topology, {
+    concurrency: 2,
+    validateUrl: async (rawUrl) => ({ target: new URL(rawUrl), address: '192.168.1.50' }),
+    fetchFn: async (target) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((r) => setTimeout(r, 25));
+        if (target.hostname === 'h2.lan') throw new Error('timeout');
+        return { cpu: 25, mem: 55, temp: 44 };
+      } finally {
+        active--;
+      }
+    },
+  });
+
+  assert.equal(maxActive, 2, 'should poll concurrently up to the configured ceiling of 2');
+  assert.equal(result.hosts.h2, undefined, 'failed host should be omitted cleanly');
+  for (const id of ['h1', 'h3', 'h4', 'h5']) {
+    assert.deepEqual(result.hosts[id], { cpu: 25, ram: 55, tempC: 44, source: 'glances' });
   }
 });

@@ -117,10 +117,16 @@ export function parseGlancesQuicklook(json) {
 /**
  * Collects host telemetry ONLY for groups explicitly configured for telemetry.
  * Never returns an unconditional top-level `local` object.
+ * Remote Glances hosts are polled with bounded concurrency and per-host failure isolation.
  */
-export async function collectHostTelemetry(topology, { localGroupId, validateUrl } = {}) {
+export async function collectHostTelemetry(
+  topology,
+  { localGroupId, validateUrl, fetchFn = fetchJsonDirect, concurrency = 4, timeoutMs = 2500 } = {}
+) {
   const hosts = {};
   let localCache = null;
+  const remoteTasks = [];
+
   for (const g of topology.groups || []) {
     if (g.kind !== 'zone') continue;
     const src = g.telemetryUrl || (localGroupId && g.id === localGroupId ? 'local' : '');
@@ -130,15 +136,28 @@ export async function collectHostTelemetry(topology, { localGroupId, validateUrl
       continue;
     }
     if (src && validateUrl) {
-      try {
-        const { target, address } = await validateUrl(src);
-        const json = await fetchJsonDirect(target, address);
-        const parsed = parseGlancesQuicklook(json);
-        if (parsed) hosts[g.id] = parsed;
-      } catch {
-        /* skip unreachable or disallowed telemetry host */
-      }
+      remoteTasks.push({ id: g.id, src });
     }
   }
+
+  if (remoteTasks.length) {
+    const limit = Math.max(1, Math.min(Number(concurrency) || 4, remoteTasks.length));
+    let nextIdx = 0;
+    const worker = async () => {
+      while (nextIdx < remoteTasks.length) {
+        const task = remoteTasks[nextIdx++];
+        try {
+          const { target, address } = await validateUrl(task.src);
+          const json = await fetchFn(target, address, timeoutMs);
+          const parsed = parseGlancesQuicklook(json);
+          if (parsed) hosts[task.id] = parsed;
+        } catch {
+          /* skip unreachable or disallowed telemetry host */
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: limit }, () => worker()));
+  }
+
   return { hosts, timestamp: Date.now() };
 }
