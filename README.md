@@ -205,17 +205,24 @@ npm run test:e2e
 | `POST /api/scan` | Scan a private RFC1918 CIDR and fingerprint services *(disabled until admin authentication is configured; requires a valid token)* |
 | `GET /api/kuma/*` | Built-in zero-CORS proxy to your configured `statusConfig.kumaBaseUrl` |
 | `GET /api/telemetry` | Live host CPU/RAM/temperature telemetry *(admin-authenticated by default; set `PUBLIC_TELEMETRY=true` to share publicly)* |
+| `GET /api/telemetry/history` | Optional bounded telemetry history (`?group=<id>&range=1h\|24h\|7d`) with min/max/avg stats *(requires `TELEMETRY_HISTORY_ENABLED=true`)* |
+| `GET /api/alerts` | Active & recent host telemetry/outage alerts summary *(admin-authenticated; webhook URL/secrets are never returned)* |
+| `GET /api/snmp` | Optional read-only SNMPv3 device & interface metrics *(requires `SNMP_ENABLED=true`; credentials stay server-side)* |
+| `GET /api/assistant/status` | Setup diagnostics, provider status, allowlisted actions, and secret-free audit summary *(admin-authenticated)* |
+| `POST /api/assistant/ask\|propose\|apply\|rollback` | Optional approval-based AI setup assistant with dry-run SHA-256 `planHash` previews and rollback *(admin-authenticated)* |
 
 ---
 
-## 📝 Recent Changes (`v2.0.0`)
+## 📝 Recent Changes (`v2.1.0`)
 
-- **Rebranded to NetPrism:** Updated branding, repository, and container image (`ghcr.io/mwbreur/netprism:latest`).
-- **Scalable Popout Cards & Full-Size Toggle (`⛶`):** Configure global (`85%`–`160%`) or per-node popout card sizes in Admin, apply globally to all nodes, or toggle full-size view directly from any card header.
-- **Local Icon Upload & Reusable Library:** Click **`⬆ Upload`** to embed sanitized SVG, PNG, WebP, or JPG icons directly into `topology.json` (zero CORS); uploaded icons automatically surface at the top of the icon picker for 1-click reuse.
-- **Uptime Kuma Monitor Picker & Auto-Match:** Pick from live Kuma monitors in the node editor, auto-link unmatched nodes in 1 click with **`⚡ Match Kuma`**, or choose **`Off`** status mode to hide health checks completely.
-- **Admin Workflow Polish:** Added 1-click **`+ Host`** standalone creation, **`⧉` Clone** node duplication, **Reassign & Delete** for non-empty hubs, in-app **Host Telemetry** local hub selector & guide in Settings, **3D Outage Spotlight** (`up`/`slow`/`down` filters), and **Camera View Bookmarks** (`1`–`9`).
-- **Reliability & CI:** Bounded 50-step Undo/Redo, Move Mode pointer capture & continuous `Alt` placement, non-overlapping `TelemetryPoller`, and Playwright browser E2E CI.
+- **Security & Reliability Hardening (#23–#26):**
+  - Unified SSRF destination validation (`validateOutboundDestination`) for both Uptime Kuma and Glances telemetry — unconditionally blocking loopback, unspecified, link-local/metadata, CGNAT, and multicast IPs even for allowlisted hosts.
+  - Bounded & expiring `authAttempts` rate-limit store (configurable `maxEntries` + automatic expiry pruning).
+  - Bounded-concurrency Glances telemetry collector with per-host failure isolation.
+- **Optional Historical Telemetry & Outage Alerts (#27):** Opt-in bounded history (`1h`/`24h`/`7d`, min/max/avg, atomic Docker-volume persistence) plus deduplicated threshold/outage alerts with cooldowns, recovery notifications, and SSRF-validated Discord/generic webhooks.
+- **Optional Read-Only SNMPv3 Monitoring (#28):** Opt-in SNMPv3 provider/adapter layer with bounded concurrency, octet-delta throughput & utilization %, failure isolation, and strict server-side credential stripping.
+- **Optional Approval-Based AI Setup Assistant (#29):** Opt-in OpenAI-compatible (Ollama / llama.cpp) assistant + deterministic zero-AI setup diagnostics, curated doc search, secret redaction, strict allowlisted actions, SHA-256 `planHash` + `topologyHash` dry-run previews, audit logging, and one-step rollback.
+- **Mobile, Popout Cards & Admin UX:** Portrait mobile popout cards & touch tap tolerance, scalable popout cards (`85%`–`160%`) + `⛶` full-size toggle, local SVG/PNG icon upload & reusable icon library, live Kuma monitor picker + `⚡ Match Kuma` + `Off` mode, 1-click `+ Host` & `⧉` Clone, Reassign & Delete for non-empty hubs, 3D Outage Spotlight, Camera Bookmarks (`1`–`9`), and in-app Host Telemetry settings.
 
 ---
 
