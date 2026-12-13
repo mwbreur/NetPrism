@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { scanSubnet, detectDefaultSubnet } from './scanner.js';
 import { isDockerAvailable, discoverDocker, DEFAULT_DOCKER_SOCKET } from './docker.js';
 import { collectHostTelemetry } from './telemetry.js';
+import { TelemetryHistoryStore, AlertEngine } from './telemetry-history.js';
+import { SnmpMonitor } from './snmp.js';
+import { AssistantService } from './assistant.js';
 import { validateTopology } from '../src/schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -192,6 +195,79 @@ export function createApp(options = {}) {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
   );
+
+  // Optional #27: Historical host telemetry & outage alerts (disabled by default)
+  const telemetryHistoryEnabled =
+    options.telemetryHistoryEnabled ?? process.env.TELEMETRY_HISTORY_ENABLED === 'true';
+  const telemetryHistory = telemetryHistoryEnabled
+    ? new TelemetryHistoryStore({
+        filePath: options.telemetryHistoryFile ?? path.join(dataDir, 'telemetry-history.json'),
+        maxAgeMs: options.telemetryHistoryMaxAgeMs,
+        maxSamplesPerHost: options.telemetryHistoryMaxSamples,
+        minSampleIntervalMs: options.telemetryHistoryIntervalMs ?? 60_000,
+      })
+    : null;
+
+  const alertWebhookUrl = String(options.alertWebhookUrl ?? process.env.ALERT_WEBHOOK_URL ?? '').trim();
+  const alertAllowedHosts = new Set(
+    String(options.alertAllowedHosts ?? process.env.ALERT_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (alertWebhookUrl) {
+    try {
+      alertAllowedHosts.add(new URL(alertWebhookUrl).hostname.toLowerCase());
+    } catch {
+      /* ignore invalid URL */
+    }
+  }
+  const alertsEnabled =
+    options.alertsEnabled ?? (process.env.ALERTS_ENABLED === 'true' || Boolean(alertWebhookUrl));
+  const alertEngine = new AlertEngine({
+    enabled: alertsEnabled,
+    thresholds: options.alertThresholds || {
+      cpuHigh: Number(process.env.ALERT_CPU_HIGH || 90),
+      ramHigh: Number(process.env.ALERT_RAM_HIGH || 90),
+      tempHigh: Number(process.env.ALERT_TEMP_HIGH || 80),
+    },
+    cooldownMs: options.alertCooldownMs ?? Number(process.env.ALERT_COOLDOWN_MS || 5 * 60 * 1000),
+    webhookUrl: alertWebhookUrl,
+    webhookFormat: options.alertWebhookFormat ?? process.env.ALERT_WEBHOOK_FORMAT ?? 'generic',
+    validateWebhookUrl: (rawUrl) =>
+      validateOutboundDestination({
+        rawUrl,
+        allowedHosts: alertAllowedHosts,
+        allowPrivate: options.alertAllowPrivate ?? process.env.ALERT_ALLOW_PRIVATE === 'true',
+        lookupFn,
+        ipPolicyFn,
+        label: 'Alert webhook',
+      }),
+    deliverFn: options.alertDeliverFn,
+  });
+
+  // Optional #28: Read-only SNMPv3 monitoring (disabled by default; credentials server-side only)
+  const snmpEnabled = options.snmpEnabled ?? process.env.SNMP_ENABLED === 'true';
+  const snmpMonitor = new SnmpMonitor({
+    enabled: snmpEnabled,
+    devices: options.snmpDevices || [],
+    devicesFile: options.snmpDevicesFile ?? path.join(dataDir, 'snmp-devices.json'),
+    concurrency: options.snmpConcurrency ?? 4,
+    timeoutMs: options.snmpTimeoutMs ?? 3000,
+    transport: options.snmpTransport,
+  });
+
+  // Optional #29: Approval-based AI setup assistant (disabled by default; deterministic diagnostics always available)
+  const assistant = new AssistantService({
+    enabled: options.assistantEnabled ?? process.env.AI_ASSISTANT_ENABLED === 'true',
+    providerUrl: options.assistantProviderUrl ?? process.env.AI_PROVIDER_URL ?? '',
+    providerApiKey: options.assistantApiKey ?? process.env.AI_PROVIDER_API_KEY ?? '',
+    model: options.assistantModel ?? process.env.AI_MODEL ?? 'llama3.2',
+    timeoutMs: options.assistantTimeoutMs ?? Number(process.env.AI_TIMEOUT_MS || 15000),
+    maxTokens: options.assistantMaxTokens ?? Number(process.env.AI_MAX_TOKENS || 512),
+    auditFile: options.assistantAuditFile ?? path.join(dataDir, 'assistant-audit.jsonl'),
+    fetchFn: options.assistantFetchFn,
+  });
 
   const tokens = new Map(); // token -> expiresAt
   const authAttempts = new Map(); // ip -> { count, resetAt }
@@ -465,6 +541,10 @@ export function createApp(options = {}) {
           unauthenticatedAdmin: !adminPassword && allowUnauthAdmin,
           authenticated: access.allowed,
           defaultSubnet,
+          telemetryHistory: Boolean(telemetryHistory),
+          alerts: alertEngine.configured,
+          snmp: snmpMonitor.enabled,
+          assistant: assistant.enabled,
         });
       }
 
@@ -573,7 +653,132 @@ export function createApp(options = {}) {
           fetchFn: telemetryFetchFn,
           concurrency: telemetryConcurrency,
         });
+        if (telemetryHistory) telemetryHistory.record(data.hosts, data.timestamp);
+        if (alertEngine.configured) {
+          const expected = (topo.groups || [])
+            .filter((g) => g.kind === 'zone' && (g.telemetryUrl || (localTelemetryGroup && g.id === localTelemetryGroup)))
+            .map((g) => g.id);
+          await alertEngine.evaluate(data.hosts, { expectedGroupIds: expected, now: data.timestamp });
+        }
         return sendJson(res, 200, data);
+      }
+
+      if (pathname === '/api/telemetry/history' && req.method === 'GET') {
+        if (!publicTelemetry) {
+          const access = checkAdminAccess(req);
+          if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        }
+        if (!telemetryHistory) {
+          return sendJson(res, 200, { enabled: false, samples: [], stats: {} });
+        }
+        const groupId = String(url.searchParams.get('group') || '').trim();
+        const range = String(url.searchParams.get('range') || '1h').trim();
+        if (!groupId) throw new HttpError(400, 'Query parameter "group" is required');
+        return sendJson(res, 200, { enabled: true, ...telemetryHistory.query(groupId, range) });
+      }
+
+      if (pathname === '/api/alerts' && req.method === 'GET') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        return sendJson(res, 200, alertEngine.getSummary());
+      }
+
+      if (pathname === '/api/snmp' && req.method === 'GET') {
+        if (!publicTelemetry) {
+          const access = checkAdminAccess(req);
+          if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        }
+        const data = await snmpMonitor.pollAll();
+        return sendJson(res, 200, data);
+      }
+
+      if (pathname === '/api/assistant/status' && req.method === 'GET') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const topo = readTopology();
+        return sendJson(
+          res,
+          200,
+          assistant.getStatus(topo, {
+            authRequired: Boolean(adminPassword) || !allowUnauthAdmin,
+            authConfigured: Boolean(adminPassword),
+          })
+        );
+      }
+
+      if (pathname === '/api/assistant/ask' && req.method === 'POST') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req, 32 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const topo = readTopology();
+        try {
+          const reply = await assistant.ask(parsed.question, topo, {
+            authRequired: Boolean(adminPassword) || !allowUnauthAdmin,
+            authConfigured: Boolean(adminPassword),
+          });
+          return sendJson(res, 200, reply);
+        } catch (err) {
+          throw new HttpError(400, err.message);
+        }
+      }
+
+      if (pathname === '/api/assistant/propose' && req.method === 'POST') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req, 32 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const topo = readTopology();
+        try {
+          const proposal = assistant.propose(topo, { action: parsed.action, args: parsed.args });
+          return sendJson(res, 200, proposal);
+        } catch (err) {
+          throw new HttpError(400, err.message);
+        }
+      }
+
+      if (pathname === '/api/assistant/apply' && req.method === 'POST') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        const raw = await readBody(req, 16 * 1024);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw || '{}');
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const topo = readTopology();
+        try {
+          const applied = assistant.apply(
+            topo,
+            { proposalId: parsed.proposalId, planHash: parsed.planHash, confirm: parsed.confirm },
+            (nextTopo) => writeTopology(nextTopo)
+          );
+          return sendJson(res, 200, applied);
+        } catch (err) {
+          throw new HttpError(400, err.message);
+        }
+      }
+
+      if (pathname === '/api/assistant/rollback' && req.method === 'POST') {
+        const access = checkAdminAccess(req);
+        if (!access.allowed) return sendJson(res, access.status, { error: access.error });
+        try {
+          const rolled = assistant.rollback((prevTopo) => writeTopology(prevTopo));
+          return sendJson(res, 200, rolled);
+        } catch (err) {
+          throw new HttpError(400, err.message);
+        }
       }
 
       if (pathname.startsWith('/api/kuma/') && req.method === 'GET') {

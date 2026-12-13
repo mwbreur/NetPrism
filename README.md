@@ -112,6 +112,10 @@ docker compose --profile nginx up -d
 | `LOCAL_TELEMETRY_GROUP` | *(empty)* | Hub group ID that should display live local CPU/RAM/temp metrics from the host/container |
 | `TELEMETRY_ALLOWED_HOSTS` | *(empty)* | Comma-separated allowlist of trusted Glances hosts for per-hub `telemetryUrl` polling |
 | `PUBLIC_TELEMETRY` | `false` | Set to `true` only if anonymous dashboard viewers should receive `GET /api/telemetry` |
+| `TELEMETRY_HISTORY_ENABLED` | `false` | Opt-in bounded host telemetry history (`1h`/`24h`/`7d`, persisted to `DATA_DIR/telemetry-history.json`) |
+| `ALERT_WEBHOOK_URL` | *(empty)* | Optional server-side Discord or generic JSON webhook URL for deduplicated CPU/RAM/Temp/outage alerts (`ALERT_WEBHOOK_FORMAT=discord\|generic`) |
+| `SNMP_ENABLED` | `false` | Opt-in read-only SNMPv3 device & interface monitoring (`DATA_DIR/snmp-devices.json`; credentials stay server-side) |
+| `AI_ASSISTANT_ENABLED` | `false` | Opt-in approval-based AI setup assistant (`AI_PROVIDER_URL` e.g. Ollama/llama.cpp OpenAI-compatible URL, `AI_MODEL`, optional `AI_PROVIDER_API_KEY`) |
 
 ### 📊 Host Telemetry: Live vs. Simulated vs. Unavailable
 
