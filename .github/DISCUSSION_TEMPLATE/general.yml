@@ -1,0 +1,13 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        👋 Thanks for stopping by! This is a hobby project, and hearing from people who actually use it genuinely makes my day. No question or comment is too small.
+  - type: textarea
+    id: message
+    attributes:
+      label: What's on your mind?
+      description: Anything about NetPrism — feedback, a story about running it in your homelab, or just saying hi.
+      placeholder: "Hi! I've been using it for..."
+    validations:
+      required: true
