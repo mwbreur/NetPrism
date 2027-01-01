@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to NetPrism are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is semantic.
+
+> This file was seeded in January 2027 from the README "Recent Changes" section, so it
+> starts at v2.1.0. Earlier history lives in the
+> [GitHub releases](https://github.com/mwbreur/NetPrism/releases).
+
+## [Unreleased]
+
+### Added
+
+- `CONTRIBUTING.md`, `CHANGELOG.md` and `SECURITY.md`, plus issue/PR templates (#35).
+- README "Backup & upgrading" section: what to back up (`./data`), pinning an image
+  version, and how to roll back.
+
+## [2.1.0]
+
+### Added
+
+- **Optional historical telemetry & outage alerts (#27):** opt-in bounded history
+  (`1h`/`24h`/`7d`, min/max/avg, atomic Docker-volume persistence) plus deduplicated
+  threshold/outage alerts with cooldowns, recovery notifications, and SSRF-validated
+  Discord/generic webhooks.
+- **Optional read-only SNMPv3 monitoring (#28):** opt-in SNMPv3 provider/adapter layer
+  with bounded concurrency, octet-delta throughput & utilization %, failure isolation,
+  and strict server-side credential stripping.
+- **Optional approval-based AI setup assistant (#29):** opt-in OpenAI-compatible
+  (Ollama / llama.cpp) assistant + deterministic zero-AI setup diagnostics, curated doc
+  search, secret redaction, strict allowlisted actions, SHA-256 `planHash` +
+  `topologyHash` dry-run previews, audit logging, and one-step rollback.
+
+### Changed
+
+- **Mobile, popout cards & admin UX:** portrait mobile popout cards & touch tap
+  tolerance, scalable popout cards (`85%`–`160%`) + `⛶` full-size toggle, local
+  SVG/PNG icon upload & reusable icon library, live Kuma monitor picker +
+  `⚡ Match Kuma` + `Off` mode, 1-click `+ Host` & `⧉` Clone, Reassign & Delete for
+  non-empty hubs, 3D Outage Spotlight, Camera Bookmarks (`1`–`9`), and in-app Host
+  Telemetry settings.
+
+### Security
+
+- **Security & reliability hardening (#23–#26):** unified SSRF destination validation
+  (`validateOutboundDestination`) for both Uptime Kuma and Glances telemetry —
+  unconditionally blocking loopback, unspecified, link-local/metadata, CGNAT, and
+  multicast IPs even for allowlisted hosts; bounded & expiring `authAttempts`
+  rate-limit store (configurable `maxEntries` + automatic expiry pruning);
+  bounded-concurrency Glances telemetry collector with per-host failure isolation.
