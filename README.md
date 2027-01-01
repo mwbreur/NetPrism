@@ -264,6 +264,12 @@ Full history: [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
+## 💛 Support
+
+NetPrism is a hobby project and free to use. If you enjoy it in your homelab and you'd like to help cover the time and hosting behind it, you can [donate via PayPal](https://paypal.me/MichielBreur) — thank you.
+
+---
+
 ## 📄 License
 
 [MIT](LICENSE) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Security policy](./SECURITY.md)
