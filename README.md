@@ -153,6 +153,40 @@ npm run build
 
 ---
 
+## 💾 Backup & Upgrading
+
+Everything NetPrism persists in Docker mode lives in the **`./data` directory** you mount
+to `/data` — mainly `topology.json`, plus optional telemetry-history / SNMP state files
+if you enabled those features. Your admin password and other settings live in your local
+`.env` / compose environment, **not** in the image.
+
+**Back up** by copying `./data` (and your `.env` / `docker-compose.yml`) somewhere safe,
+or use **Admin → Settings & JSON → Export JSON** to download just the topology. Do this
+before upgrading.
+
+**Upgrade** by pulling a newer image and recreating the container — your `./data` volume
+and `.env` are untouched:
+
+```bash
+docker compose pull
+docker compose up -d
+docker compose ps        # wait until the container reports (healthy)
+```
+
+For a setup you rely on, pin a version tag instead of `latest`
+(e.g. `ghcr.io/mwbreur/netprism:v2.1.0` in `docker-compose.yml`) so upgrades happen when
+*you* choose. **Roll back** by pinning the previous tag, running `docker compose up -d`
+again, and — only if a release note says the data format changed — restoring your
+backed-up `./data`.
+
+**First run:** NetPrism opens with the starter demo topology. Click **⚙ Admin**, sign in
+with the `ADMIN_PASSWORD` you set, and replace the demo nodes with your own — or import a
+`topology.json` you exported elsewhere. If the admin panel says it is locked, no
+`ADMIN_PASSWORD` reached the container; check your `.env` / compose environment (admin
+writes fail closed by design).
+
+---
+
 ## 🎮 Controls
 
 | Input | Action |
@@ -174,6 +208,8 @@ npm run build
 ---
 
 ## 🛠️ Local Development
+
+Requires **Node.js 22** (the version CI and the Docker image use). See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full contributor workflow.
 
 ```bash
 npm install
@@ -215,6 +251,8 @@ npm run test:e2e
 
 ## 📝 Recent Changes (`v2.1.0`)
 
+Full history: [CHANGELOG.md](./CHANGELOG.md).
+
 - **Security & Reliability Hardening (#23–#26):**
   - Unified SSRF destination validation (`validateOutboundDestination`) for both Uptime Kuma and Glances telemetry — unconditionally blocking loopback, unspecified, link-local/metadata, CGNAT, and multicast IPs even for allowlisted hosts.
   - Bounded & expiring `authAttempts` rate-limit store (configurable `maxEntries` + automatic expiry pruning).
@@ -228,4 +266,4 @@ npm run test:e2e
 
 ## 📄 License
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Security policy](./SECURITY.md)
