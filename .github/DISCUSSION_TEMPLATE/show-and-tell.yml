@@ -1,0 +1,12 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        🎉 Show us your setup! Screenshots, photos, and stories about running it in your homelab are exactly the encouragement that keeps a hobby project going.
+  - type: textarea
+    id: showcase
+    attributes:
+      label: Your setup / story
+      description: What did you build or do with NetPrism? Screenshots welcome — drag and drop them in.
+    validations:
+      required: true

@@ -1,0 +1,20 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        💡 Ideas are very welcome — this project grows from them. A quick search first helps avoid duplicates, and a 👍 on an existing idea helps me see what people want most.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like NetPrism to do?
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: How would you use it?
+      description: The real situation behind the idea helps me build the right thing.
+      placeholder: "In my setup, I..."
+    validations:
+      required: false

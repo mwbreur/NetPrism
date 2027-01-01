@@ -1,0 +1,20 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        🙋 Stuck or unsure about something? Ask here — no question is too basic. If it turns out to be a bug, we'll move it to Issues together.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / setup
+      description: Version number and how you run it (OS, Docker, browser...) — whatever you know.
+      placeholder: "e.g. latest release, Docker on a NAS"
+    validations:
+      required: false
