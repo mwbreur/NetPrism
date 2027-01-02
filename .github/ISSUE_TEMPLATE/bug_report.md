@@ -9,7 +9,7 @@ labels: bug
 <!-- What did you do, what did you expect, and what happened instead? -->
 
 ## Deployment
-- NetPrism version / image tag: <!-- e.g. v2.1.0, ghcr.io/mwbreur/netprism:latest, static dist/ -->
+- NetPrism version / image tag: <!-- e.g. v2.2.0, ghcr.io/mwbreur/netprism:latest, static dist/ -->
 - Mode: <!-- Docker / docker compose / static hosting / local dev -->
 - Browser + OS: <!-- e.g. Firefox 140 on Windows, Safari on iOS -->
 

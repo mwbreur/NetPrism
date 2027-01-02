@@ -31,7 +31,7 @@ allow a fix to be released before disclosing publicly (coordinated disclosure).
 
 | Version | Supported |
 |---|---|
-| Latest release (currently `v2.1.0`) and `main` | ✅ |
+| Latest release (currently `v2.2.0`) and `main` | ✅ |
 | Older releases | ❌ — please upgrade first, then re-check |
 
 Fixes land on `main` and in a new release/image tag; there are no backported patches.
