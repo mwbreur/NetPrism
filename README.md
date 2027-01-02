@@ -176,7 +176,7 @@ docker compose ps        # wait until the container reports (healthy)
 ```
 
 For a setup you rely on, pin a version tag instead of `latest`
-(e.g. `ghcr.io/mwbreur/netprism:v2.1.0` in `docker-compose.yml`) so upgrades happen when
+(e.g. `ghcr.io/mwbreur/netprism:v2.2.0` in `docker-compose.yml`) so upgrades happen when
 *you* choose. **Roll back** by pinning the previous tag, running `docker compose up -d`
 again, and — only if a release note says the data format changed — restoring your
 backed-up `./data`.
@@ -272,10 +272,20 @@ npm run test:e2e
 
 ---
 
-## 📝 Recent Changes (`v2.1.0`)
+## 📝 Recent Changes (`v2.2.0`)
 
 Full history: [CHANGELOG.md](./CHANGELOG.md).
 
+- **Non-root container with `/data` migration guard (#34):** the Docker image now runs
+  as the unprivileged `node` user (uid/gid 1000); a boot-time check detects legacy
+  root-owned volumes and prints the exact one-command migration. See
+  [Backup & Upgrading](#-backup--upgrading).
+- **CI hardened (#33):** least-privilege workflow permissions, concurrency control, job
+  timeouts.
+- **Private vulnerability reporting + contributor docs (#35):** SECURITY.md flow verified
+  live; CONTRIBUTING/CHANGELOG/SECURITY published with issue & PR templates.
+- **Dependency & base-image bumps:** `three` 0.188, Docker base `node:26-alpine`,
+  updated GitHub Actions.
 - **Security & Reliability Hardening (#23–#26):**
   - Unified SSRF destination validation (`validateOutboundDestination`) for both Uptime Kuma and Glances telemetry — unconditionally blocking loopback, unspecified, link-local/metadata, CGNAT, and multicast IPs even for allowlisted hosts.
   - Bounded & expiring `authAttempts` rate-limit store (configurable `maxEntries` + automatic expiry pruning).

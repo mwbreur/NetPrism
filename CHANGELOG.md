@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 > starts at v2.1.0. Earlier history lives in the
 > [GitHub releases](https://github.com/mwbreur/NetPrism/releases).
 
-## [Unreleased]
+## [2.2.0] - 2027-01-02
 
 ### Added
 
@@ -25,6 +25,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   admin writes are configured — instead of failing opaquely on the first topology save.
   Docker-socket discovery docs now cover `group_add` for direct socket mounts; see
   README § Backup & Upgrading → "Non-root image: one-time `/data` ownership migration".
+- **Dependencies & actions bumped:** `three` 0.170.0 → 0.188.0 (#41), Docker base
+  `node:22-alpine` → `node:26-alpine` (#36), `docker/login-action` 3 → 4 (#39),
+  `actions/deploy-pages` 4 → 5 (#37). Verified before merging: clean Vite build,
+  headless-Chromium render of the 3D canvas with zero JS errors on three 0.188,
+  and the image builds and boots on Node 26.
 
 ## [2.1.0]
 
