@@ -18,6 +18,13 @@ process is deliberately light: branch, pull request, green CI.
    When in doubt, fail closed — that is the existing default everywhere (for example,
    admin writes stay disabled until `ADMIN_PASSWORD` is set).
 5. **Report vulnerabilities privately**, not as a public issue — see [SECURITY.md](./SECURITY.md).
+6. **Questions and ideas** belong in
+   [Discussions](https://github.com/mwbreur/NetPrism/discussions) (Q&A for
+   help, Ideas for suggestions, Show and tell for your setup); issues are
+   for confirmed bugs and agreed work.
+7. **Be kind.** Everyone taking part is expected to follow the
+   [Code of Conduct](./CODE_OF_CONDUCT.md). Review is best-effort
+   spare-time work, so a reply may take a while.
 
 ## Local development
 

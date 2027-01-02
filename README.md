@@ -144,7 +144,7 @@ Each 3D host hub displays a small **`· LIVE`** or **`· SIM`** indicator next t
 No backend needed — build and upload `dist/`:
 
 ```bash
-npm install
+npm ci
 npm run build
 # Upload the contents of dist/ to any static webserver
 ```
@@ -235,7 +235,7 @@ writes fail closed by design).
 Requires **Node.js 22** for local development (the version CI uses; the published Docker image runs Node 26). See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full contributor workflow.
 
 ```bash
-npm install
+npm ci
 
 # Frontend dev server (http://localhost:5173)
 npm run dev

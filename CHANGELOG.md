@@ -9,17 +9,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+### Added
+
+- `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1, linked from
+  CONTRIBUTING) and an issue-template config linking private security
+  reporting and Discussions. CONTRIBUTING now points questions at
+  Discussions and notes the spare-time review pace.
+
 ### Fixed
 
 - README Three.js badge (0.170 → 0.188) and Node version claims (CI/dev
   Node 22, Docker image Node 26) brought back in line with v2.2.0;
   `package.json` now declares the MIT license.
+- SECURITY.md supported-version table and the bug-report template example
+  still said v2.1.0; both now say v2.2.0. README install commands use
+  `npm ci` (the committed lockfile) instead of `npm install`.
 
 ## [2.2.0] - 2027-01-02
 
 ### Added
 
 - `CONTRIBUTING.md`, `CHANGELOG.md` and `SECURITY.md`, plus issue/PR templates (#35).
+- Discussion templates (Q&A, Ideas, Show and tell, General) with a README
+  invitation, and a PayPal donation link in the README Support section.
 - README "Backup & upgrading" section: what to back up (`./data`), pinning an image
   version, and how to roll back.
 
@@ -35,7 +47,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   README § Backup & Upgrading → "Non-root image: one-time `/data` ownership migration".
 - **Dependencies & actions bumped:** `three` 0.170.0 → 0.188.0 (#41), Docker base
   `node:22-alpine` → `node:26-alpine` (#36), `docker/login-action` 3 → 4 (#39),
-  `actions/deploy-pages` 4 → 5 (#37). Verified before merging: clean Vite build,
+  `actions/deploy-pages` 4 → 5 (#37), `actions/checkout` 4 → 7 (#38),
+  `vite` 6.4.6 → 8.4.6 (#42) and `playwright` 1.65.1 → 1.66.1 (#40).
+  Verified before merging: clean Vite build,
   headless-Chromium render of the 3D canvas with zero JS errors on three 0.188,
   and the image builds and boots on Node 26.
 

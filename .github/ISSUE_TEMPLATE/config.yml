@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/mwbreur/NetPrism/security/advisories/new
+    about: Report security problems privately (see SECURITY.md) — not in a public issue.
+  - name: Questions and ideas
+    url: https://github.com/mwbreur/NetPrism/discussions
+    about: Ask for help, share your setup, or suggest an idea in Discussions.
