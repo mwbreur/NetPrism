@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 > starts at v2.1.0. Earlier history lives in the
 > [GitHub releases](https://github.com/mwbreur/NetPrism/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- README Three.js badge (0.170 → 0.188) and Node version claims (CI/dev
+  Node 22, Docker image Node 26) brought back in line with v2.2.0;
+  `package.json` now declares the MIT license.
+
 ## [2.2.0] - 2027-01-02
 
 ### Added

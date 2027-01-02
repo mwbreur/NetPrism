@@ -21,7 +21,7 @@ process is deliberately light: branch, pull request, green CI.
 
 ## Local development
 
-Requirements: **Node.js 22** (the version CI and the Docker image use) and npm.
+Requirements: **Node.js 22** (the version CI uses; the published Docker image runs Node 26) and npm.
 Docker is only needed if you want to test the container image itself.
 
 ```bash
