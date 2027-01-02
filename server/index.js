@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { scanSubnet, detectDefaultSubnet } from './scanner.js';
 import { isDockerAvailable, discoverDocker, DEFAULT_DOCKER_SOCKET } from './docker.js';
 import { collectHostTelemetry } from './telemetry.js';
+import { evaluateDataDir } from './startup-check.js';
 import { TelemetryHistoryStore, AlertEngine } from './telemetry-history.js';
 import { SnmpMonitor } from './snmp.js';
 import { AssistantService } from './assistant.js';
@@ -805,6 +806,20 @@ export function createApp(options = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const PORT = Number(process.env.PORT || 8080);
   const HOST = process.env.HOST || '0.0.0.0';
+  // Boot-time DATA_DIR guard (#34): the image runs as uid 1000; a root-owned
+  // volume from an older image must produce an actionable message, not a
+  // mysterious failure on the first topology save.
+  const dataDirForGuard = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
+  const writesEnabled =
+    Boolean(process.env.ADMIN_PASSWORD) || process.env.ALLOW_UNAUTHENTICATED_ADMIN === 'true';
+  const dirCheck = evaluateDataDir(dataDirForGuard, { writesEnabled });
+  if (dirCheck.status === 'fail') {
+    console.error(`[netprism] ${dirCheck.message}`);
+    process.exit(1);
+  }
+  if (dirCheck.status === 'warn') {
+    console.warn(`[netprism] WARNING — starting in degraded mode:\n${dirCheck.message}`);
+  }
   const { server, topologyFile } = createApp();
   server.listen(PORT, HOST, () => {
     const authMode = process.env.ADMIN_PASSWORD

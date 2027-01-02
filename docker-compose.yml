@@ -12,6 +12,12 @@ services:
       # Docker Engine API access (root-equivalent on the host). Leave this disabled unless
       # you trust the container completely, or use a read-only Docker socket proxy instead.
       # - /var/run/docker.sock:/var/run/docker.sock:ro
+      # If you do mount the socket directly: the container runs as the unprivileged
+      # `node` user (uid 1000), so it can only open the socket when the socket's group
+      # allows it. Find the gid with `stat -c %g /var/run/docker.sock` and add it here
+      # (prefer a socket-proxy instead — then no group access is needed):
+      # group_add:
+      #   - "0"
     environment:
       - PORT=8080
       - DATA_DIR=/data

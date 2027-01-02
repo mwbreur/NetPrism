@@ -131,6 +131,8 @@ Each 3D host hub displays a small **`· LIVE`** or **`· SIM`** indicator next t
 
 > **Security note on Docker socket discovery:** Mounting `/var/run/docker.sock:ro` only makes the socket *file* read-only — it does **not** restrict Docker Engine API operations and is effectively host-root-equivalent. Docker socket mounting is disabled by default; for production/shared hosts, prefer a restricted read-only Docker socket proxy (e.g. `tecnativa/docker-socket-proxy` with only `CONTAINERS=1` enabled) or use the LAN scanner instead.
 >
+> **Non-root + direct socket mount (#34):** the container runs as uid 1000, so it can only open the socket when the socket's group permits it. Resolve the socket's gid first (`stat -c %g /var/run/docker.sock`) and list it under `group_add:` on the compose service — or better, use a socket proxy so no group access is needed at all.
+>
 > **Telemetry privacy:** `GET /api/telemetry` requires admin authentication by default and never exposes host metrics unless a hub is explicitly configured. Set `PUBLIC_TELEMETRY=true` only if you want anonymous dashboard viewers to see live host metrics.
 
 > **Tip:** On Linux hosts, uncomment `network_mode: host` in `docker-compose.yml` if your container needs direct LAN access for scanning.
@@ -178,6 +180,27 @@ For a setup you rely on, pin a version tag instead of `latest`
 *you* choose. **Roll back** by pinning the previous tag, running `docker compose up -d`
 again, and — only if a release note says the data format changed — restoring your
 backed-up `./data`.
+
+### Non-root image: one-time `/data` ownership migration
+
+Since **v2.2.0** the container runs as the unprivileged `node` user (uid/gid **1000**)
+instead of root. Fresh installs need no action: named volumes inherit `node` ownership
+from the image automatically.
+
+If you upgrade from an earlier version with a **bind-mounted `./data`**, that directory
+was likely created and written by root inside the old container. The new image detects
+this at startup and prints the exact fix instead of failing later on a topology save:
+
+```bash
+docker compose down
+docker run --rm -v ./data:/data alpine chown -R 1000:1000 /data   # one-time migration
+docker compose up -d
+```
+
+Until ownership is fixed, NetPrism keeps serving the dashboard read-only (warning mode);
+with admin writes enabled (`ADMIN_PASSWORD`) it refuses to start so nothing silently
+fails on the first save. Prefer staying root inside the container? Set `user: "0:0"` on
+the service in `docker-compose.yml` (opt-out, not recommended).
 
 **First run:** NetPrism opens with the starter demo topology. Click **⚙ Admin**, sign in
 with the `ADMIN_PASSWORD` you set, and replace the demo nodes with your own — or import a
