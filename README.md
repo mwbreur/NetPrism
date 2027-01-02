@@ -10,7 +10,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-22d3ee?style=flat-square&logo=githubpages&logoColor=white)](https://mwbreur.github.io/NetPrism/)
 [![GHCR](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-34d399?style=flat-square&logo=docker&logoColor=white)](https://github.com/mwbreur/NetPrism/pkgs/container/netprism)
 [![CI](https://github.com/mwbreur/NetPrism/actions/workflows/ci.yml/badge.svg)](https://github.com/mwbreur/NetPrism/actions/workflows/ci.yml)
-[![Three.js](https://img.shields.io/badge/Three.js-0.170-22d3ee?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-0.188-22d3ee?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-fbbf24?style=flat-square)](LICENSE)
 
 <br />
@@ -232,7 +232,7 @@ writes fail closed by design).
 
 ## 🛠️ Local Development
 
-Requires **Node.js 22** (the version CI and the Docker image use). See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full contributor workflow.
+Requires **Node.js 22** for local development (the version CI uses; the published Docker image runs Node 26). See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full contributor workflow.
 
 ```bash
 npm install
