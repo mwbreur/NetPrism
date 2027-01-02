@@ -15,6 +15,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - README "Backup & upgrading" section: what to back up (`./data`), pinning an image
   version, and how to roll back.
 
+### Changed
+
+- **The container now runs as the unprivileged `node` user (uid/gid 1000) (#34).** The
+  runtime stage pre-chowns `/data` so fresh volumes work out of the box. Existing
+  root-owned bind mounts are detected by a boot-time writability check that prints the
+  exact one-command migration (`docker run --rm -v ./data:/data alpine chown -R
+  1000:1000 /data`): it warns and keeps serving read-only, or refuses to start when
+  admin writes are configured — instead of failing opaquely on the first topology save.
+  Docker-socket discovery docs now cover `group_add` for direct socket mounts; see
+  README § Backup & Upgrading → "Non-root image: one-time `/data` ownership migration".
+
 ## [2.1.0]
 
 ### Added
